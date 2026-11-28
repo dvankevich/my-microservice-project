@@ -41,7 +41,7 @@ spec:
           cpu: "500m"
           memory: "768Mi"
     - name: sec-scan
-      image: aquasec/trivy:0.58.2
+      image: public.ecr.aws/docker/library/alpine:3.21
       imagePullPolicy: IfNotPresent
       command:
         - sleep
