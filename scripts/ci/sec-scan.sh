@@ -7,6 +7,9 @@ if ! command -v gitleaks >/dev/null 2>&1; then
     | tar -xz -C /usr/local/bin gitleaks
 fi
 
+# Контейнер sec-scan працює від root, а WORKSPACE належить UID 1000 (jenkins)
+git config --global --add safe.directory "${WORKSPACE:-$(pwd)}"
+
 gitleaks_cfg=""
 if [ -f .gitleaks.toml ]; then
   gitleaks_cfg="--config=.gitleaks.toml"
@@ -26,18 +29,21 @@ gitleaks detect \
   --report-path gitleaks-report.json \
   --verbose
 
-echo "=== 2. Scanning Helm & Terraform manifests (Trivy IaC) ==="
+echo "=== 2. Scanning Helm, Terraform & Dockerfile manifests (Trivy IaC) ==="
 # shellcheck disable=SC2086
 trivy config \
   ${trivy_ignore} \
+  --skip-dirs .terraform \
   --severity HIGH,CRITICAL \
   --format json \
   --output trivy-iac-report.json \
-  charts/ modules/
+  .
 
 # shellcheck disable=SC2086
 trivy config \
   ${trivy_ignore} \
+  --skip-dirs .terraform \
   --severity CRITICAL \
   --exit-code 1 \
-  charts/ modules/
+  .
+  
