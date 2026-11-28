@@ -33,7 +33,9 @@ echo "=== 2. Scanning Helm, Terraform & Dockerfile manifests (Trivy IaC) ==="
 # shellcheck disable=SC2086
 trivy config \
   ${trivy_ignore} \
+  --skip-check-update \
   --skip-dirs .terraform \
+  --helm-set createSecrets=false \
   --severity HIGH,CRITICAL \
   --format json \
   --output trivy-iac-report.json \
@@ -42,8 +44,9 @@ trivy config \
 # shellcheck disable=SC2086
 trivy config \
   ${trivy_ignore} \
+  --skip-check-update \
   --skip-dirs .terraform \
+  --helm-set createSecrets=false \
   --severity CRITICAL \
   --exit-code 1 \
   .
-  

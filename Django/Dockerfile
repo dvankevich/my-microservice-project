@@ -45,15 +45,6 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
     DJANGO_SETTINGS_MODULE=mysite.settings.docker
 
-# Temporary values required during build (collectstatic).
-# These will be overridden at runtime by real environment variables.
-ENV SECRET_KEY="build-time-secret-key-not-for-production" \
-    POSTGRES_DB=build \
-    POSTGRES_USER=build \
-    POSTGRES_PASSWORD=build \
-    POSTGRES_HOST=localhost \
-    ALLOWED_HOSTS=*
-
 # Copy the virtual environment from the builder stage.
 COPY --from=builder /opt/venv /opt/venv
 
@@ -76,7 +67,14 @@ RUN chmod +x /app/entrypoint.sh && chown wagtail:wagtail /app/entrypoint.sh
 # Use user "wagtail" to run the build commands below and the server itself.
 USER wagtail
 
-# Collect static files.
-RUN python manage.py collectstatic --noinput --clear
+# Collect static files using temporary build-only environment variables.
+RUN SECRET_KEY="build-time-secret-key-not-for-production" \
+    POSTGRES_DB=build \
+    POSTGRES_USER=build \
+    POSTGRES_PASSWORD=build \
+    POSTGRES_HOST=localhost \
+    ALLOWED_HOSTS="*" \
+    python manage.py collectstatic --noinput --clear
 
 CMD ["/app/entrypoint.sh"]
+
