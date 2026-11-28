@@ -22,6 +22,7 @@ controller:
     - credentials-binding
     - github
     - job-dsl
+    - ansicolor
 
   ingress:
     enabled: true
