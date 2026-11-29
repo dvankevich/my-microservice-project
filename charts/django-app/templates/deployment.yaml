@@ -67,13 +67,30 @@ spec:
                 name: {{ .Release.Name }}-secret
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /healthz/
+              port: {{ .Values.service.targetPort }}
+              httpHeaders:
+                - name: Host
+                  value: {{ .Values.ingress.host | quote }}
+            failureThreshold: 12
+            periodSeconds: 5
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /readyz/
               port: {{ .Values.service.targetPort }}
-            initialDelaySeconds: 10
+              httpHeaders:
+                - name: Host
+                  value: {{ .Values.ingress.host | quote }}
             periodSeconds: 10
+            timeoutSeconds: 3
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz/
               port: {{ .Values.service.targetPort }}
-            initialDelaySeconds: 20
+              httpHeaders:
+                - name: Host
+                  value: {{ .Values.ingress.host | quote }}
             periodSeconds: 20
+            timeoutSeconds: 3
