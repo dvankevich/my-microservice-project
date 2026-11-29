@@ -74,8 +74,10 @@ spec:
               httpHeaders:
                 - name: Host
                   value: {{ .Values.ingress.host | quote }}
-            failureThreshold: 12
+            initialDelaySeconds: 35
             periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
           readinessProbe:
             httpGet:
               path: /readyz/
@@ -84,7 +86,7 @@ spec:
                 - name: Host
                   value: {{ .Values.ingress.host | quote }}
             periodSeconds: 10
-            timeoutSeconds: 3
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /healthz/
@@ -93,4 +95,5 @@ spec:
                 - name: Host
                   value: {{ .Values.ingress.host | quote }}
             periodSeconds: 20
-            timeoutSeconds: 3
+            timeoutSeconds: 5
+
