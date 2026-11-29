@@ -14,24 +14,28 @@ RUN apt-get update --yes --quiet && apt-get install --yes --quiet --no-install-r
 
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Install the project requirements.
+# Upgrade pip and install the project requirements.
 COPY requirements.txt /
-RUN pip install -r /requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r /requirements.txt
 
 # Install the application server.
-RUN pip install "gunicorn==25.1.0"
+RUN pip install --no-cache-dir "gunicorn==25.1.0"
 
 
 # RUNTIME STAGE
 # Use an official Python runtime based on Debian 13 "trixie" as a parent image.
 FROM python:3.13-slim-trixie AS runtime
 
-# Install runtime system packages required by Wagtail and Django.
-RUN apt-get update --yes --quiet && apt-get install --yes --quiet --no-install-recommends \
-    libpq5 \
-    libjpeg62-turbo \
-    libwebp7 \
-    && rm -rf /var/lib/apt/lists/*
+# Upgrade base OS packages, install runtime dependencies, and update system pip/setuptools.
+RUN apt-get update --yes --quiet \
+    && apt-get upgrade --yes --quiet --no-install-recommends \
+    && apt-get install --yes --quiet --no-install-recommends \
+        libpq5 \
+        libjpeg62-turbo \
+        libwebp7 \
+    && rm -rf /var/lib/apt/lists/* \
+    && /usr/local/bin/pip install --no-cache-dir --root-user-action=ignore --disable-pip-version-check --upgrade pip setuptools
 
 # Add user that will be used in the container.
 RUN useradd wagtail
@@ -77,4 +81,3 @@ RUN SECRET_KEY="build-time-secret-key-not-for-production" \
     python manage.py collectstatic --noinput --clear
 
 CMD ["/app/entrypoint.sh"]
-

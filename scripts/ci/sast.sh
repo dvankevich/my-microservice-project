@@ -1,6 +1,9 @@
 #!/usr/bin/env sh
 set -eu
 
+export PIP_ROOT_USER_ACTION=ignore
+export PIP_DISABLE_PIP_VERSION_CHECK=1
+
 pip install --quiet --no-cache-dir bandit semgrep
 
 echo "=== Running Bandit (Python AST security check) ==="
