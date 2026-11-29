@@ -23,5 +23,7 @@ media:
 
 env:
   DEBUG: "True"
+  ALLOWED_HOSTS: "django-app-dev.dvankevich.pp.ua"
   CSRF_TRUSTED_ORIGINS: "https://django-app-dev.dvankevich.pp.ua"
   POSTGRES_DB: wagtail_dev
+
