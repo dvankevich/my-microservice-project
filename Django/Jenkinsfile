@@ -114,5 +114,21 @@ pipeline {
         }
       }
     }
+
+    stage('Container Image Scan (Trivy)') {
+      when {
+        expression { currentBuild.result != 'NOT_BUILT' }
+      }
+      steps {
+        container('sec-scan') {
+          sh 'sh scripts/ci/image-scan.sh'
+        }
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'trivy-image-report.json', allowEmptyArchive: true
+        }
+      }
+    }
   }
 }
