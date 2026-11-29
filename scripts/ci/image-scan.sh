@@ -10,11 +10,12 @@ REPORT_FILE="trivy-image-report.json"
 
 echo "=== Scanning container image: ${IMAGE_REF} ==="
 
-# 1. Вивід усіх HIGH та CRITICAL вразливостей у лог білду (без зупинки пайплайну)
+# 1. Вивід у лог лише виправних HIGH та CRITICAL вразливостей
 trivy image \
   --cache-dir "${CACHE_DIR}" \
   --scanners vuln \
   --severity HIGH,CRITICAL \
+  --ignore-unfixed \
   --format table \
   --exit-code 0 \
   "${IMAGE_REF}"

@@ -24,7 +24,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 # Use an official Python runtime based on Debian 13 "trixie" as a parent image.
 FROM python:3.13-slim-trixie AS runtime
 
-# Upgrade base OS packages, install runtime dependencies, and remove vulnerable bundled setuptools wheel.
+# Upgrade base OS packages, install runtime dependencies, and remove unused system setuptools.
 RUN apt-get update --yes --quiet \
     && apt-get upgrade --yes --quiet --no-install-recommends \
     && apt-get install --yes --quiet --no-install-recommends \
@@ -33,7 +33,7 @@ RUN apt-get update --yes --quiet \
         libwebp7 \
     && rm -rf /var/lib/apt/lists/* \
     && /usr/local/bin/pip install --no-cache-dir --root-user-action=ignore --disable-pip-version-check --upgrade pip \
-    && rm -f /usr/local/lib/python3.13/ensurepip/_bundled/setuptools-*.whl
+    && find /usr -iname "*setuptools*" -prune -exec rm -rf {} +
 
 # Add user that will be used in the container.
 RUN useradd wagtail
