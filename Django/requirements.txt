@@ -13,3 +13,4 @@ gunicorn>=23.0
 # Wagtail images and documents on Amazon S3
 django-storages[s3]>=1.14.4,<2
 
+whitenoise>=6.8

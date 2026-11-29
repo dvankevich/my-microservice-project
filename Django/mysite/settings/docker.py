@@ -5,7 +5,9 @@ from .s3 import apply_s3_media_storage
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 SECRET_KEY = os.environ["SECRET_KEY"]
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "").split(",")
+ALLOWED_HOSTS = [
+    host.strip() for host in os.environ.get("ALLOWED_HOSTS", "").split(",") if host.strip()
+]
 
 DATABASES = {
     "default": {
@@ -39,3 +41,19 @@ CSRF_TRUSTED_ORIGINS = [
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 apply_s3_media_storage(globals())
+
+# Роздача статичних файлів (/static/) через Gunicorn при DEBUG = False
+if "whitenoise.middleware.WhiteNoiseMiddleware" not in MIDDLEWARE:
+    sec_idx = (
+        MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1
+        if "django.middleware.security.SecurityMiddleware" in MIDDLEWARE
+        else 0
+    )
+    MIDDLEWARE.insert(sec_idx, "whitenoise.middleware.WhiteNoiseMiddleware")
+
+STORAGES = {
+    **STORAGES,
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
