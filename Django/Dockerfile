@@ -14,20 +14,17 @@ RUN apt-get update --yes --quiet && apt-get install --yes --quiet --no-install-r
 
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Upgrade pip and install the project requirements.
+# Upgrade pip and install the project requirements (includes gunicorn>=23.0).
 COPY requirements.txt /
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r /requirements.txt
-
-# Install the application server.
-RUN pip install --no-cache-dir "gunicorn==25.1.0"
 
 
 # RUNTIME STAGE
 # Use an official Python runtime based on Debian 13 "trixie" as a parent image.
 FROM python:3.13-slim-trixie AS runtime
 
-# Upgrade base OS packages, install runtime dependencies, and update system pip/setuptools.
+# Upgrade base OS packages, install runtime dependencies, and remove vulnerable bundled setuptools wheel.
 RUN apt-get update --yes --quiet \
     && apt-get upgrade --yes --quiet --no-install-recommends \
     && apt-get install --yes --quiet --no-install-recommends \
@@ -35,7 +32,8 @@ RUN apt-get update --yes --quiet \
         libjpeg62-turbo \
         libwebp7 \
     && rm -rf /var/lib/apt/lists/* \
-    && /usr/local/bin/pip install --no-cache-dir --root-user-action=ignore --disable-pip-version-check --upgrade pip setuptools
+    && /usr/local/bin/pip install --no-cache-dir --root-user-action=ignore --disable-pip-version-check --upgrade pip \
+    && rm -f /usr/local/lib/python3.13/ensurepip/_bundled/setuptools-*.whl
 
 # Add user that will be used in the container.
 RUN useradd wagtail
