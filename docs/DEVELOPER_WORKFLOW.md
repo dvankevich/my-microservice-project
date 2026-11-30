@@ -8,12 +8,12 @@
 
 У проєкті використовуються три довгоживучі гілки (`dev`, `staging`, `main`), кожна з яких прив'язана до власного CI-пайплайну в Jenkins, окремої бази даних PostgreSQL, окремого S3-бакета для медіа та ізольованого namespace у кластері EKS:
 
-| Гілка Git | Джоба Jenkins | Тег образу в ECR | Namespace в EKS | Публічний URL | Режим Django та ресурси |
+| Гілка Git | Джоба Jenkins | Тег образу в ECR | Namespace в EKS | Публічний URL | Режим Django, перевірки та ресурси |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`feature/*`** | *(не запускається)* | — | Локально (`docker-compose`) | `http://localhost:8000` | Локальний PostgreSQL у Docker |
-| **`dev`** | `django-wagtail-ci-dev` | `dev-<BUILD>` | `wagtail-dev` | `https://django-app-dev.dvankevich.pp.ua` | `DEBUG=True`, 1 репліка, БД `wagtail_dev`, бакет `wagtail-media-lesson5-dev` |
-| **`staging`** | `django-wagtail-ci-staging` | `staging-<BUILD>` | `wagtail-staging` | `https://django-app-staging.dvankevich.pp.ua` | `DEBUG=False`, 1 репліка, БД `wagtail_staging`, бакет `wagtail-media-lesson5-staging` |
-| **`main`** | `django-wagtail-ci` | `<BUILD>` та `latest` | `wagtail` | `https://django-app.dvankevich.pp.ua` | `DEBUG=False`, 2–6 реплік (HPA) на виділених нодах `prod`, БД `wagtail`, бакет `wagtail-media-lesson5` |
+| **`dev`** | `django-wagtail-ci-dev` | `dev-<BUILD>` | `wagtail-dev` | `https://django-app-dev.dvankevich.pp.ua` | `DEBUG=True`, 1 репліка, БД `wagtail_dev`, бакет `wagtail-media-lesson5-dev`. За замовчуванням швидкий CI; повні скани + DAST за маркером `[with scans]`. |
+| **`staging`** | `django-wagtail-ci-staging` | `staging-<BUILD>` | `wagtail-staging` | `https://django-app-staging.dvankevich.pp.ua` | `DEBUG=False`, 1 репліка, БД `wagtail_staging`, бакет `wagtail-media-lesson5-staging`. Повний SAST, Trivy Image та OWASP ZAP DAST завжди. |
+| **`main`** | `django-wagtail-ci` | `<BUILD>` та `latest` | `wagtail` | `https://django-app.dvankevich.pp.ua` | `DEBUG=False`, 2–6 реплік (HPA) на виділених нодах `prod`, БД `wagtail`, бакет `wagtail-media-lesson5`. Повний SAST та Trivy Image завжди (без DAST). |
 
 > **Важливо про Helm-чарт (`charts/django-app/`):** Усі три застосунки в Argo CD (`django-app`, `django-app-dev`, `django-app-staging`) рендерять шаблони Helm-чарту з гілки **`main`**. Зміни в коді Python (`Django/`) підхоплюються одразу при пуші у відповідну гілку (`dev` або `staging`), а зміни в шаблонах Kubernetes (`charts/django-app/templates/*.yaml`) або `values-*.yaml` застосовуються в кластері після злиття в `main`.
 
@@ -29,6 +29,7 @@
 pip install bandit semgrep
 # На macOS (через Homebrew):
 brew install gitleaks trivy
+
 ```
 
 ### Команди перевірки перед `git push`
@@ -56,6 +57,7 @@ trivy config \
   --helm-set createSecrets=false \
   --severity HIGH,CRITICAL \
   .
+
 ```
 
 ---
@@ -70,6 +72,7 @@ trivy config \
 git checkout dev
 git pull origin dev
 git checkout -b feature/my-new-feature
+
 ```
 
 Для локальної розробки та прогону міграцій використовуйте Docker Compose:
@@ -77,6 +80,7 @@ git checkout -b feature/my-new-feature
 ```bash
 cd Django
 docker compose up --build
+
 ```
 
 ### Крок 2. Перевірка на стенді `dev`
@@ -88,13 +92,23 @@ git checkout dev
 git pull origin dev
 git merge feature/my-new-feature
 git push origin dev
+
 ```
 
 **Що відбувається автоматично:**
-1. GitHub надсилає webhook у Jenkins і запускає **`django-wagtail-ci-dev`**.
-2. Після успішного проходження SAST та Gitleaks/Trivy Kaniko публікує образ `lesson-5-ecr:dev-<N>`.
-3. Протягом 1–2 хвилин Argo CD Image Updater оновлює `django-app-dev`, а `entrypoint.sh` автоматично застосовує міграції в базі `wagtail_dev`.
-4. Перевірте роботу змін на **`https://django-app-dev.dvankevich.pp.ua`**.
+
+1. GitHub надсилає webhook у Jenkins і запускає **`django-wagtail-ci-dev`** у швидкому режимі (~2–2.5 хв): виконуються `Bandit`, `Gitleaks`, `Trivy IaC` та збірка образу через `Kaniko` (`lesson-5-ecr:dev-<N>`).
+2. Протягом 1–2 хвилин Argo CD Image Updater оновлює `django-app-dev`, а `entrypoint.sh` автоматично застосовує міграції в базі `wagtail_dev`.
+3. Перевірте роботу змін на **`https://django-app-dev.dvankevich.pp.ua`** (та за потреби поточний тег розгорнутого образу на `/readyz/`).
+
+**Запуск повного циклу перевірок безпеки на `dev` перед релізом:**
+Якщо ви додали нові залежності у `requirements.txt`, змінили `Dockerfile`, налаштування безпеки чи публічні маршрути, перед злиттям у `staging` запустіть повний цикл сканування (`Semgrep` + `Trivy Image` + `OWASP ZAP DAST`), додавши `[with scans]` у повідомлення коміту:
+
+```bash
+git commit -m "feat(pages): add new landing block [with scans]"
+git push origin dev
+
+```
 
 ### Крок 3. Просування змін у `staging` (передрелізна перевірка)
 
@@ -105,12 +119,14 @@ git checkout staging
 git pull origin staging
 git merge dev
 git push origin staging
+
 ```
 
 **Що відбувається автоматично:**
-1. Jenkins запускає **`django-wagtail-ci-staging`** і пушить тег `lesson-5-ecr:staging-<N>`.
-2. Argo CD розгортає нову версію у namespace `wagtail-staging` (`https://django-app-staging.dvankevich.pp.ua`).
-3. Переконайтеся, що статичні файли, завантаження медіа в S3 та форми авторизації (CSRF) працюють без помилок.
+
+1. Jenkins запускає **`django-wagtail-ci-staging`** із **повним набором перевірок безпеки** (без потреби в `[with scans]`): `Bandit`, `Semgrep`, `Gitleaks`, `Trivy IaC`, `Kaniko` (`lesson-5-ecr:staging-<N>`), `Trivy Image Scan`.
+2. Після оновлення поду у `wagtail-staging` (перевіряється через `/readyz/`) Jenkins автоматично проводить динамічне сканування **OWASP ZAP** проти **`https://django-app-staging.dvankevich.pp.ua`**.
+3. Переконайтеся, що статичні файли (WhiteNoise), завантаження медіа в S3 та форми авторизації (CSRF) працюють без помилок, а звіт `zap-report.html` у Jenkins не містить критичних попереджень.
 
 ### Крок 4. Реліз у продакшн (`main`)
 
@@ -121,10 +137,12 @@ git checkout main
 git pull origin main
 git merge staging
 git push origin main
+
 ```
 
 **Що відбувається автоматично:**
-1. Jenkins запускає **`django-wagtail-ci`**, збирає образ із тегами `lesson-5-ecr:<N>` та `lesson-5-ecr:latest`.
+
+1. Jenkins запускає **`django-wagtail-ci`**, виконує всі статичні перевірки та `Trivy Image Scan`, і публікує образ із тегами `lesson-5-ecr:<N>` та `lesson-5-ecr:latest` (етап DAST на `main` пропускається, щоб не навантажувати та не павучити продакшн-середовище).
 2. Argo CD Image Updater оновлює `django-app` у namespace `wagtail`.
 3. Kubernetes виконує Zero-Downtime Rolling Update на виділених вузлах `prod` (`https://django-app.dvankevich.pp.ua`).
 4. Перевірте статус синхронізації в Argo CD (`https://argocd.dvankevich.pp.ua`) та метрики навантаження в Grafana (`https://grafana.dvankevich.pp.ua`).
@@ -134,24 +152,37 @@ git push origin main
 ## 4. Правила безпеки та корисні поради
 
 ### Робота з секретами та змінними оточення
-* **Ніколи не комітьте файли `secrets.yaml`** (`charts/django-app/secrets.yaml`, `modules/jenkins/secrets.yaml`). Використовуйте лише шаблони `*.secrets.yaml.example`.
+
+* **Ніколи не комітьте файли `secrets.yaml**` (`charts/django-app/secrets.yaml`, `modules/jenkins/secrets.yaml`). Використовуйте лише шаблони `*.secrets.yaml.example`.
 * **Не додавайте паролі або ключі в `ENV` у `Django/Dockerfile`:** змінні `ENV` зберігаються в метаданих Docker-образу і блокуються правилом Trivy `AVD-DS-0031` (`CRITICAL`). Якщо значення потрібне лише під час збірки (як для `collectstatic`), передавайте його одноразово перед командою `RUN`:
-  ```dockerfile
-  RUN SECRET_KEY="build-only-dummy-key" python manage.py collectstatic --noinput --clear
-  ```
+```dockerfile
+RUN SECRET_KEY="build-only-dummy-key" python manage.py collectstatic --noinput --clear
 
-### Коли використовувати `[skip ci]` у повідомленні коміту
-Якщо ви змінюєте **виключно документацію** (`README.md`, `docs/*.md`), додайте `[skip ci]` у повідомлення коміту, щоб не запускати повний цикл збірки образу:
-
-```bash
-git commit -m "docs: update API usage notes [skip ci]"
 ```
 
-> **Увага:** Ніколи не ставте `[skip ci]`, якщо коміт містить зміни в `Django/`, `scripts/ci/`, `charts/`, `modules/`, `.gitleaks.toml` або `.trivyignore` — інакше перевірки безпеки та оновлення образу будуть пропущені.
+
+
+### Керування пайплайном через маркери комітів (`[skip ci]` та `[with scans]`)
+
+* **`[skip ci]`** — пропускає збірку образу та перевірки коду. Використовуйте **лише** тоді, коли коміт змінює виключно документацію (`README.md`, `docs/*.md`):
+```bash
+git commit -m "docs: update CI security pipeline documentation [skip ci]"
+
+```
+
+
+> **Увага:** Ніколи не ставте `[skip ci]`, якщо коміт містить зміни в `Django/`, `scripts/ci/`, `charts/`, `modules/`, `.gitleaks.toml`, `.trivyignore` або `.zap/rules.tsv`.
+
+
+* **`[with scans]`** — на гілці `dev` вмикає важкі перевірки (`Semgrep`, `Trivy Image Scan` та `OWASP ZAP DAST`). На гілках `staging` і `main` цей маркер не потрібен — розширені перевірки там працюють за замовчуванням.
+* **Редагування `.zap/rules.tsv`:** колонки в цьому файлі (`id`, `action`, `description`) мають бути розділені виключно символом табуляції (`\t`), інакше парсер OWASP ZAP завершить стадію DAST із кодом помилки `3`.
 
 ### Що робити, якщо білд у Jenkins упав
+
 1. Відкрийте білд у Jenkins (`https://jenkins.dvankevich.pp.ua`) та подивіться, на якій саме стадії зупинилося виконання.
-2. Завантажте відповідний JSON-звіт із розділу **Build Artifacts**:
-   * `bandit-report.json` / `semgrep-report.json` — вказують точний файл і рядок коду з потенційною вразливістю в Python/Django/Dockerfile.
-   * `gitleaks-report.json` — показує коміт і рядок, де знайдено секрет. Якщо це хибне спрацювання на тестовому ключі, додайте шлях у `.gitleaks.toml`; якщо це реальний токен — негайно відкличте (revoke) його в сервісі та перевипустіть новий.
-   * `trivy-iac-report.json` — описує помилку конфігурації в Terraform, Helm або `Dockerfile` із посиланням на документацію `https://avd.aquasec.com/...`.
+2. Завантажте відповідний звіт із розділу **Build Artifacts**:
+* `bandit-report.json` / `semgrep-report.json` — вказують точний файл і рядок коду з потенційною вразливістю в Python/Django/Dockerfile.
+* `gitleaks-report.json` — показує коміт і рядок, де знайдено секрет. Якщо це хибне спрацювання на тестовому ключі, додайте шлях у `.gitleaks.toml`; якщо це реальний токен — негайно відкличте (revoke) його в сервісі та перевипустіть новий.
+* `trivy-iac-report.json` — описує помилку конфігурації в Terraform, Helm або `Dockerfile` із посиланням на документацію `https://avd.aquasec.com/...`.
+* `trivy-image-report.json` — містить список виправних вразливостей у пакетах ОС або Python-залежностях зібраного Docker-образу.
+* `zap-report.html` / `zap-report.json` — звіти динамічного сканування OWASP ZAP із переліком знайдених зауважень (`WARN` / `FAIL`) та URL-адрес, на яких вони зафіксовані. Якщо DAST упав через таймаут очікування версії на `/readyz/`, перевірте статус синхронізації відповідного `Application` в Argo CD.
