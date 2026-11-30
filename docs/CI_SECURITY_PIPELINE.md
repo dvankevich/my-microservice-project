@@ -7,7 +7,7 @@
 ## 1. Загальна схема роботи пайплайну
 
 Пайплайн побудований за принципом **Shift-Left Security**, **Commit-free GitOps** та адаптивної швидкості перевірок:
-1. Статичні перевірки коду, секретів та конфігурацій інфраструктури виконуються **до** збірки Docker-образу. Якщо виявлено критичну проблему, пайплайн зупиняється, не витрачаючи ресурси вузлів на Kaniko і не завантажуючи вразливий образ в Amazon ECR.
+1. Статичні перевірки коду, секретів, конфігурацій інфраструктури та юніт-тести Django/Wagtail виконуються **до** збірки Docker-образу. Якщо виявлено критичну проблему, пайплайн зупиняється, не витрачаючи ресурси вузлів на Kaniko і не завантажуючи вразливий образ в Amazon ECR.
 2. Після публікації образу в ECR виконується аналіз самого контейнерного образу (**Trivy Image Scan**) та динамічне тестування живого стенда (**OWASP ZAP DAST**) після автоматичного оновлення поду через Argo CD.
 3. На гілці `dev` за замовчуванням запускається **швидкий базовий контур** (~2–2.5 хв), а важкі перевірки (**Semgrep**, **Trivy Image Scan**, **OWASP ZAP**) вмикаються маркером `[with scans]` у повідомленні коміту. На `staging` та `main` повний контур безпеки працює завжди (окрім DAST на `main`, щоб не сканувати продакшн).
 4. Jenkins **ніколи не робить комітів у Git** для оновлення тегів образу. Доставкою нових версій у кластер керує **Argo CD Image Updater**.
@@ -21,22 +21,23 @@ flowchart TD
 
     Stage1 --> Stage2["Stage 2: SAST (scripts/ci/sast.sh)<br/>Контейнер sast: Bandit + Semgrep*"]
     Stage2 -->|"PASS"| Stage3["Stage 3: Secret & IaC Scan (scripts/ci/sec-scan.sh)<br/>Контейнер sec-scan: Gitleaks + Trivy IaC"]
-    Stage3 -->|"PASS"| Stage4["Stage 4: Build & Push (scripts/ci/build-push.sh)<br/>Контейнер kaniko + IRSA"]
+    Stage3 -->|"PASS"| Stage4["Stage 4: Unit Tests (scripts/ci/unit-tests.sh)<br/>Контейнер sast: manage.py test"]
+    Stage4 -->|"PASS"| Stage5["Stage 5: Build & Push (scripts/ci/build-push.sh)<br/>Контейнер kaniko + IRSA"]
 
-    Stage4 -->|"Push тегів:<br/>dev-N / staging-N / N + latest"| ECR[("Amazon ECR<br/>lesson-5-ecr")]
-    Stage4 -->|"PASS (staging / main / [with scans])"| Stage5["Stage 5: Container Image Scan (scripts/ci/image-scan.sh)<br/>Контейнер sec-scan: Trivy Image"]
+    Stage5 -->|"Push тегів:<br/>dev-N / staging-N / N + latest"| ECR[("Amazon ECR<br/>lesson-5-ecr")]
+    Stage5 -->|"PASS (staging / main / [with scans])"| Stage6["Stage 6: Container Image Scan (scripts/ci/image-scan.sh)<br/>Контейнер sec-scan: Trivy Image"]
 
     ECR -->|"Полінг щохвилини<br/>(newest-build)"| IU["Argo CD Image Updater<br/>(namespace argocd)"]
     IU -->|"Оновлює параметр image.tag<br/>(write-back-method: argocd)"| Argo["Argo CD Application"]
     Argo -->|"Rolling Update"| EKS["EKS Workloads<br/>wagtail-dev / wagtail-staging / wagtail"]
 
-    Stage5 -->|"PASS (staging / dev + [with scans])"| Stage6["Stage 6: DAST (scripts/ci/dast.sh)<br/>Контейнер dast: очікування /readyz/ + OWASP ZAP"]
-    EKS -.->|"GET /readyz/ -> version == IMAGE_TAG"| Stage6
+    Stage6 -->|"PASS (staging / dev + [with scans])"| Stage7["Stage 7: DAST (scripts/ci/dast.sh)<br/>Контейнер dast: очікування /readyz/ + OWASP ZAP"]
+    EKS -.->|"GET /readyz/ -> version == IMAGE_TAG"| Stage7
 
     Stage2 -.->|"ALWAYS"| Reports["Архівація JSON/HTML-звітів<br/>у Jenkins Build Artifacts"]
     Stage3 -.->|"ALWAYS"| Reports
-    Stage5 -.->|"ALWAYS"| Reports
     Stage6 -.->|"ALWAYS"| Reports
+    Stage7 -.->|"ALWAYS"| Reports
 
 ```
 
@@ -50,6 +51,7 @@ flowchart TD
 | **Semgrep** (глибокий SAST) | Ні | Так | Так | Так |
 | **Gitleaks** (сканування секретів) | Так | Так | Так | Так |
 | **Trivy Config** (Terraform / Helm / Dockerfile) | Так | Так | Так | Так |
+| **Юніт-тести Django/Wagtail** (`manage.py test`) | Так | Так | Так | Так |
 | **Kaniko Build & Push** | Так | Так | Так | Так |
 | **Trivy Image** (вразливості в образі ECR) | Ні | Так | Так | Так |
 | **OWASP ZAP** (DAST після деплою в EKS) | Ні | Так | Так | Ні |
@@ -66,6 +68,7 @@ flowchart TD
 | `Django/Jenkinsfile` | Декларативний опис стадій, правил запуску (`[skip ci]`, `[with scans]`), перевірки гілок та архівації артефактів. |
 | `Django/jenkins-agent.yaml` | Маніфест тимчасового Kubernetes Pod-агента з оптимізованими `requests` під вузли `t3.small` та правилом `podAntiAffinity` (щоб агент не запускався на тій самій ноді, де працює `jenkins-0`). |
 | `scripts/ci/sast.sh` | POSIX-сумісний скрипт статичного аналізу коду: завжди запускає `Bandit`, а за `RUN_FULL_SCANS=true` — також `Semgrep`. |
+| `scripts/ci/unit-tests.sh` | POSIX-сумісний скрипт юніт-тестів: ставить `Django/requirements.txt` і запускає `manage.py test` на SQLite (`mysite.settings.test`). |
 | `scripts/ci/sec-scan.sh` | POSIX-сумісний скрипт пошуку секретів (`Gitleaks`) та перевірки інфраструктури (`Trivy Config`). |
 | `scripts/ci/build-push.sh` | POSIX-сумісний скрипт збірки образу через `Kaniko` та відправки в Amazon ECR. |
 | `scripts/ci/image-scan.sh` | POSIX-сумісний скрипт сканування зібраного образу в ECR на наявність виправних `CRITICAL` вразливостей (`Trivy Image`). |
@@ -82,12 +85,12 @@ flowchart TD
 Для кожного білду Jenkins піднімає окремий Pod із сервісним акаунтом `jenkins-sa` (який має IAM-роль через IRSA для читання/запису в ECR) та п'ятьма контейнерами:
 
 1. **`jnlp`** — стандартний агент зв'язку з контролером Jenkins (`requests: 50m CPU / 128Mi RAM`, `limits: 300m CPU / 256Mi RAM`).
-2. **`sast`** (`python:3.13-slim-trixie`) — середовище для запуску Python-аналізаторів (`requests: 50m / 128Mi`, `limits: 500m / 768Mi`).
+2. **`sast`** (`python:3.13-slim-trixie`) — середовище для Python-аналізаторів і юніт-тестів (`requests: 50m / 128Mi`, `limits: 500m / 1150Mi`).
 3. **`sec-scan`** (`public.ecr.aws/docker/library/alpine:3.21`) — легкий базовий образ для `gitleaks v8.21.2` та `trivy v0.76.2` (`requests: 50m / 128Mi`, `limits: 500m / 512Mi`).
 4. **`kaniko`** (`gcr.io/kaniko-project/executor:v1.23.2-debug`) — збирач Docker-образів у userspace без привілейованого Docker-демона (`requests: 150m / 256Mi`, `limits: 1000m / 1450Mi`).
 5. **`dast`** (`ghcr.io/zaproxy/zaproxy:stable`) — середовище OWASP ZAP для динамічного сканування живих стендів (`requests: 50m / 192Mi`, `limits: 500m / 768Mi`, JVM обмежена `-Xmx512m`).
 
-> **Керування пам'яттю на вузлах `t3.small`:** Стадії пайплайна виконуються послідовно, а неактивні контейнери утримуються командою `sleep 99d` (~2 MiB RAM). Сумарний запит пода становить **350m CPU** та **832Mi RAM**, що вкладається у вільну пам'ять окремої ноди `t3.small` (~1.2 GiB allocatable) без провокування зайвого масштабування Cluster Autoscaler.
+> **Керування пам'яттю на вузлах `t3.small`:** Стадії пайплайна виконуються послідовно, а неактивні контейнери утримуються командою `sleep 99d` (~2 MiB RAM). Сумарний запит пода становить **350m CPU** та **832Mi RAM**, що вкладається у вільну пам'ять окремої ноди `t3.small` (~1.2 GiB allocatable) без провокування зайвого масштабування Cluster Autoscaler. Планувальник дивиться на `requests`, тож ліміт пам'яті `sast` у `1150Mi` (потрібний для `pip install` залежностей і `manage.py test`) не змінює розміщення пода. Поки йде ця стадія, контейнер `kaniko` з лімітом `1450Mi` спить.
 
 ---
 
@@ -121,14 +124,23 @@ flowchart TD
 * **Trivy Config (`v0.76.2`)** перевіряє Terraform (`*.tf`), Helm-чарти (`charts/`, `modules/**/charts/` із `--helm-set createSecrets=false`) та `Django/Dockerfile`. Зберігає повний звіт `HIGH,CRITICAL` у `trivy-iac-report.json` і блокує білд при виявленні `CRITICAL` помилок конфігурації.
 * **Артефакти:** зберігає `gitleaks-report.json` та `trivy-iac-report.json`.
 
-### Stage 4: `Build & Push Docker Image to ECR` (`scripts/ci/build-push.sh`)
+### Stage 4: `Unit Tests (Django / Wagtail)` (`scripts/ci/unit-tests.sh`)
 
-Виконується у контейнері `kaniko` лише після успішного проходження статичних перевірок:
+Виконується у контейнері `sast` на кожній гілці (`dev`, `staging`, `main`), одразу після статичних перевірок і до Kaniko:
+
+* Ставить залежності з `Django/requirements.txt` у той самий інтерпретатор, де вже відпрацював Bandit.
+* Запускає `DJANGO_SETTINGS_MODULE=mysite.settings.test python manage.py test --noinput home search mysite`. Модуль `mysite.settings.test` тримає тести на SQLite і не чіпає PostgreSQL чи S3.
+* Мітки `home search mysite` задані явно, щоб discovery не пішов у сторонні `test*.py`.
+* Падіння тестів зупиняє пайплайн до збірки і пушу образу в ECR.
+
+### Stage 5: `Build & Push Docker Image to ECR` (`scripts/ci/build-push.sh`)
+
+Виконується у контейнері `kaniko` лише після успішного проходження статичних перевірок і юніт-тестів:
 
 * Запускає `/kaniko/executor` із контекстом `${WORKSPACE}/Django` та прапорцями `--snapshot-mode=redo --use-new-run --compressed-caching=false`, щоб вкластися в ліміт пам'яті `1450Mi` на вузлах `t3.small`.
 * Авторизується в Amazon ECR автоматично через IAM-роль сервісного акаунта `jenkins-sa` (IRSA) і публікує зібраний образ.
 
-### Stage 5: `Container Image Scan (Trivy)` (`scripts/ci/image-scan.sh`)
+### Stage 6: `Container Image Scan (Trivy)` (`scripts/ci/image-scan.sh`)
 
 Виконується у контейнері `sec-scan` при `RUN_FULL_SCANS=true`:
 
@@ -136,7 +148,7 @@ flowchart TD
 * Виводить у лог Jenkins таблицю лише **виправних** вразливостей рівня `HIGH` та `CRITICAL` (`--ignore-unfixed`), відсіюючи фонові CVE базового дистрибутиву без патчів.
 * Зберігає JSON-звіт `trivy-image-report.json` і блокує білд (`--exit-code 1`), якщо в образі виявлено виправну вразливість рівня `CRITICAL`.
 
-### Stage 6: `DAST (OWASP ZAP)` (`scripts/ci/dast.sh`)
+### Stage 7: `DAST (OWASP ZAP)` (`scripts/ci/dast.sh`)
 
 Виконується у контейнері `dast` для гілки `staging` (завжди) та для гілки `dev` (за наявності `[with scans]`):
 

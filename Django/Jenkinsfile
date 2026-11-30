@@ -110,6 +110,17 @@ pipeline {
       }
     }
 
+    stage('Unit Tests (Django / Wagtail)') {
+      when {
+        expression { currentBuild.result != 'NOT_BUILT' }
+      }
+      steps {
+        container('sast') {
+          sh 'sh scripts/ci/unit-tests.sh'
+        }
+      }
+    }
+
     stage('Build & Push Docker Image to ECR') {
       when {
         expression { currentBuild.result != 'NOT_BUILT' }

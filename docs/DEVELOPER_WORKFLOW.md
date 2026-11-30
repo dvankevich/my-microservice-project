@@ -98,7 +98,7 @@ git push origin dev
 
 **Що відбувається автоматично:**
 
-1. GitHub надсилає webhook у Jenkins і запускає **`django-wagtail-ci-dev`** у швидкому режимі (~2–2.5 хв): виконуються `Bandit`, `Gitleaks`, `Trivy IaC` та збірка образу через `Kaniko` (`lesson-5-ecr:dev-<N>`).
+1. GitHub надсилає webhook у Jenkins і запускає **`django-wagtail-ci-dev`** у швидкому режимі (~2–2.5 хв плюс юніт-тести): виконуються `Bandit`, `Gitleaks`, `Trivy IaC`, `manage.py test` у контейнері `sast` і збірка образу через `Kaniko` (`lesson-5-ecr:dev-<N>`). Падіння тестів зупиняє білд до пушу образу.
 2. Протягом 1–2 хвилин Argo CD Image Updater оновлює `django-app-dev`, а `entrypoint.sh` автоматично застосовує міграції в базі `wagtail_dev`.
 3. Перевірте роботу змін на **`https://django-app-dev.dvankevich.pp.ua`** (та за потреби поточний тег розгорнутого образу на `/readyz/`).
 
@@ -125,7 +125,7 @@ git push origin staging
 
 **Що відбувається автоматично:**
 
-1. Jenkins запускає **`django-wagtail-ci-staging`** із **повним набором перевірок безпеки** (без потреби в `[with scans]`): `Bandit`, `Semgrep`, `Gitleaks`, `Trivy IaC`, `Kaniko` (`lesson-5-ecr:staging-<N>`), `Trivy Image Scan`.
+1. Jenkins запускає **`django-wagtail-ci-staging`** із **повним набором перевірок безпеки** (без потреби в `[with scans]`): `Bandit`, `Semgrep`, `Gitleaks`, `Trivy IaC`, юніт-тести Django/Wagtail, `Kaniko` (`lesson-5-ecr:staging-<N>`), `Trivy Image Scan`.
 2. Після оновлення поду у `wagtail-staging` (перевіряється через `/readyz/`) Jenkins автоматично проводить динамічне сканування **OWASP ZAP** проти **`https://django-app-staging.dvankevich.pp.ua`**.
 3. Переконайтеся, що статичні файли (WhiteNoise), завантаження медіа в S3 та форми авторизації (CSRF) працюють без помилок, а звіт `zap-report.html` у Jenkins не містить критичних попереджень.
 
@@ -143,7 +143,7 @@ git push origin main
 
 **Що відбувається автоматично:**
 
-1. Jenkins запускає **`django-wagtail-ci`**, виконує всі статичні перевірки та `Trivy Image Scan`, і публікує образ із тегами `lesson-5-ecr:<N>` та `lesson-5-ecr:latest` (етап DAST на `main` пропускається, щоб не навантажувати та не павучити продакшн-середовище).
+1. Jenkins запускає **`django-wagtail-ci`**, виконує статичні перевірки, юніт-тести Django/Wagtail та `Trivy Image Scan`, і публікує образ із тегами `lesson-5-ecr:<N>` та `lesson-5-ecr:latest` (етап DAST на `main` пропускається, щоб не навантажувати та не павучити продакшн-середовище).
 2. Argo CD Image Updater оновлює `django-app` у namespace `wagtail`.
 3. Kubernetes виконує Zero-Downtime Rolling Update на виділених вузлах `prod` (`https://django-app.dvankevich.pp.ua`).
 4. Перевірте статус синхронізації в Argo CD (`https://argocd.dvankevich.pp.ua`) та метрики навантаження в Grafana (`https://grafana.dvankevich.pp.ua`).

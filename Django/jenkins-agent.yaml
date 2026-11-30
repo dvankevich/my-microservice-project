@@ -39,7 +39,7 @@ spec:
           memory: "128Mi"
         limits:
           cpu: "500m"
-          memory: "768Mi"
+          memory: "1150Mi"
     - name: sec-scan
       image: public.ecr.aws/docker/library/alpine:3.21
       imagePullPolicy: IfNotPresent
