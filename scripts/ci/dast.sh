@@ -44,12 +44,17 @@ PY
 echo "=== Running OWASP ZAP Baseline Scan against ${DAST_TARGET_URL} ==="
 
 mkdir -p /zap/wrk
-cp -f .zap/rules.tsv /zap/wrk/rules.tsv
+ZAP_CONFIG_ARGS=""
+if [ -f .zap/rules.tsv ]; then
+  cp -f .zap/rules.tsv /zap/wrk/rules.tsv
+  ZAP_CONFIG_ARGS="-c rules.tsv"
+fi
 
 set +e
+# shellcheck disable=SC2086
 zap-baseline.py \
   -t "${DAST_TARGET_URL}" \
-  -c rules.tsv \
+  ${ZAP_CONFIG_ARGS} \
   -r zap-report.html \
   -J zap-report.json \
   -I \
