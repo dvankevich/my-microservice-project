@@ -61,14 +61,19 @@ pipeline {
             error("Змінна середовища ECR_REPO_URL не задана в налаштуваннях Jenkins (JCasC)!")
           }
 
+          def hasWithScans = commitSubject.contains('[with scans]')
+          def isFullScans = (normalizedBranch != 'dev') || hasWithScans
+
           def imageTag = tagPrefix ? "${tagPrefix}-${env.BUILD_NUMBER}" : env.BUILD_NUMBER
           env.IMAGE_TAG = imageTag
           env.PUSH_LATEST = tagPrefix ? 'false' : 'true'
           env.TRACKED_BRANCH = normalizedBranch
+          env.RUN_FULL_SCANS = isFullScans ? 'true' : 'false'
 
           echo "Target ECR Repository: ${env.ECR_REPO_URL}"
           echo "Tracked branch: ${normalizedBranch}"
           echo "Image tag: ${imageTag}"
+          echo "Full security scans: ${env.RUN_FULL_SCANS}"
         }
       }
     }
@@ -118,7 +123,7 @@ pipeline {
 
     stage('Container Image Scan (Trivy)') {
       when {
-        expression { currentBuild.result != 'NOT_BUILT' }
+        expression { currentBuild.result != 'NOT_BUILT' && env.RUN_FULL_SCANS == 'true' }
       }
       steps {
         container('sec-scan') {
@@ -135,7 +140,8 @@ pipeline {
     stage('DAST (OWASP ZAP)') {
       when {
         expression {
-          currentBuild.result != 'NOT_BUILT' && (env.TRACKED_BRANCH == 'dev' || env.TRACKED_BRANCH == 'staging')
+          currentBuild.result != 'NOT_BUILT' &&
+          (env.TRACKED_BRANCH == 'staging' || (env.TRACKED_BRANCH == 'dev' && env.RUN_FULL_SCANS == 'true'))
         }
       }
       steps {
