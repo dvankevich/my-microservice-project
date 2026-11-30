@@ -4,6 +4,7 @@ exclude_dirs = [
     ".venv",
     "*/migrations/*",
     "mysite/settings/dev.py",
+    "mysite/settings/test.py",
 ]
 tests = []
 skips = [

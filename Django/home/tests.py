@@ -19,6 +19,12 @@ class HomeSetUpTests(WagtailPageTestCase):
         root_page.add_child(instance=homepage)
         self.assertTrue(HomePage.objects.filter(title="Home").exists())
 
+    def test_migration_homepage_is_default_site_root(self):
+        site = Site.objects.get(hostname="localhost")
+        homepage = site.root_page.specific
+        self.assertIsInstance(homepage, HomePage)
+        self.assertEqual(homepage.title, "Home")
+
 
 class HomeTests(WagtailPageTestCase):
     """
@@ -40,3 +46,7 @@ class HomeTests(WagtailPageTestCase):
     def test_homepage_template_used(self):
         response = self.client.get(self.homepage.url)
         self.assertTemplateUsed(response, "home/home_page.html")
+
+    def test_homepage_shows_welcome_message(self):
+        response = self.client.get(self.homepage.url)
+        self.assertContains(response, "Welcome to your new Wagtail site!")
