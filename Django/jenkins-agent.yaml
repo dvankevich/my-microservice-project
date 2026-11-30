@@ -21,7 +21,7 @@ spec:
     - name: jnlp
       resources:
         requests:
-          cpu: "100m"
+          cpu: "50m"
           memory: "128Mi"
         limits:
           cpu: "300m"
@@ -35,8 +35,8 @@ spec:
         - 99d
       resources:
         requests:
-          cpu: "100m"
-          memory: "256Mi"
+          cpu: "50m"
+          memory: "128Mi"
         limits:
           cpu: "500m"
           memory: "768Mi"
@@ -49,8 +49,8 @@ spec:
         - 99d
       resources:
         requests:
-          cpu: "100m"
-          memory: "192Mi"
+          cpu: "50m"
+          memory: "128Mi"
         limits:
           cpu: "500m"
           memory: "512Mi"
@@ -63,8 +63,8 @@ spec:
         - 99d
       resources:
         requests:
-          cpu: "200m"
-          memory: "350Mi"
+          cpu: "150m"
+          memory: "256Mi"
         limits:
           cpu: "1000m"
           memory: "1450Mi"
@@ -77,8 +77,8 @@ spec:
         - 99d
       resources:
         requests:
-          cpu: "100m"
-          memory: "384Mi"
+          cpu: "50m"
+          memory: "192Mi"
         limits:
           cpu: "500m"
           memory: "768Mi"
