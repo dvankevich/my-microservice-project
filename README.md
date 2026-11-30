@@ -1,12 +1,14 @@
 # AWS EKS Microservice Infrastructure & GitOps Platform (Terraform, Helm, Jenkins, Argo CD, Prometheus & Grafana)
 
+> **Language:** English is the canonical version. Ukrainian: [README.uk.md](README.uk.md). The other Ukrainian guides are in [docs/uk/](docs/uk/).
+
 This repository contains Terraform configurations, Helm charts, and the Django/Wagtail application source code to provision and operate a complete cloud-native platform on AWS (`eu-central-1`):
 
 * **Core AWS Infrastructure**: Remote S3 Terraform state with native S3 locking and public access blocking, a multi-AZ VPC, a private Amazon ECR registry, an Amazon EKS cluster (`t3.small`: node group `general` min 3 / max 9, and a tainted `prod` group min 2 / max 4 for production Django only), and a reusable Amazon RDS / Aurora PostgreSQL module isolated in private subnets.
 
 * **Cluster Add-ons & Storage**: Multi-AZ `ingress-nginx` controller, `cert-manager` with a production Let's Encrypt `ClusterIssuer`, and a cluster-scoped encrypted `ebs-gp3` `StorageClass`.
 
-* **GitOps & DevSecOps CI/CD Pipeline**: A declarative Jenkins CI server using externalized Kubernetes Pod agent templates (`Django/jenkins-agent.yaml`) and modular POSIX scripts (`scripts/ci/`) with Shift-Left security gates (**Bandit** & **Semgrep** SAST, **Gitleaks** secret scanning, **Trivy** IaC scanning) and passwordless **Kaniko** ECR builds via IRSA, paired with Argo CD and **Argo CD Image Updater** for automated, commit-free GitOps continuous delivery. See [`docs/CI_SECURITY_PIPELINE.md`](./docs/CI_SECURITY_PIPELINE.md) and [`docs/DEVELOPER_WORKFLOW.md`](./docs/DEVELOPER_WORKFLOW.md).
+* **GitOps & DevSecOps CI/CD Pipeline**: A declarative Jenkins CI server using externalized Kubernetes Pod agent templates (`Django/jenkins-agent.yaml`) and modular POSIX scripts (`scripts/ci/`) with Shift-Left security gates (**Bandit** & **Semgrep** SAST, **Gitleaks** secret scanning, **Trivy** IaC scanning), Django/Wagtail unit tests on SQLite, and passwordless **Kaniko** ECR builds via IRSA, paired with Argo CD and **Argo CD Image Updater** for automated, commit-free GitOps continuous delivery. See [`docs/CI_SECURITY_PIPELINE.md`](./docs/CI_SECURITY_PIPELINE.md) and [`docs/DEVELOPER_WORKFLOW.md`](./docs/DEVELOPER_WORKFLOW.md).
 
 * **Observability Stack**: A lightweight Prometheus and **Grafana** monitoring module (`prometheus-server`, `kube-state-metrics`, `prometheus-node-exporter`, and Grafana over HTTPS at `https://grafana.dvankevich.pp.ua`, backed by persistent `ebs-gp3` volumes) tuned for `t3.small` resource limits.
 
@@ -31,8 +33,8 @@ my-microservice-project/
 │   ├── Dockerfile                    # Multi-stage production Docker image (Python 3.13 + Gunicorn, non-root user wagtail)
 │   ├── docker-compose.yml            # Local development stack (PostgreSQL + Django + Nginx)
 │   ├── entrypoint.sh                 # Runs Django database migrations and starts Gunicorn
-│   ├── Jenkinsfile                   # Declarative CI pipeline orchestrating SAST, secret/IaC scans, and Kaniko ECR push
-│   ├── jenkins-agent.yaml            # Kubernetes Pod agent template (jnlp, sast, sec-scan, kaniko) with podAntiAffinity
+│   ├── Jenkinsfile                   # Declarative CI pipeline: SAST, secret/IaC scans, unit tests, Kaniko ECR push, image scan, DAST
+│   ├── jenkins-agent.yaml            # Kubernetes Pod agent (jnlp, sast, sec-scan, kaniko, dast) with podAntiAffinity
 │   ├── pyproject.toml                # Bandit SAST configuration and exclusion rules
 │   ├── manage.py
 │   ├── requirements.txt
@@ -46,10 +48,14 @@ my-microservice-project/
 │   └── ci/                           # Modular POSIX sh scripts executed by Jenkins agent containers
 │       ├── sast.sh                   # Runs Bandit and Semgrep SAST scans and generates JSON reports
 │       ├── sec-scan.sh               # Runs Gitleaks secret detection and Trivy IaC checks (Helm, Terraform, Dockerfile)
-│       └── build-push.sh             # Executes Kaniko build and pushes immutable/branch image tags to Amazon ECR
+│       ├── unit-tests.sh             # Installs Django/requirements.txt and runs manage.py test on SQLite
+│       ├── build-push.sh             # Executes Kaniko build and pushes immutable/branch image tags to Amazon ECR
+│       ├── image-scan.sh             # Trivy scan of the pushed ECR image (full scans only)
+│       ├── dast.sh                   # Waits for /readyz/ then runs OWASP ZAP baseline
+│       └── generate-report.py        # Builds the combined security report archived by Jenkins
 ├── docs/                             # Architectural diagrams, CI/CD guides, and operational references
-│   ├── ARCHITECTURE.md               # Overall AWS & Kubernetes architecture diagram (English)
-│   ├── ARCHITECTURE_UA.md            # Overall AWS & Kubernetes architecture diagram (Ukrainian)
+│   ├── ARCHITECTURE.md               # Overall AWS & Kubernetes architecture diagram
+│   ├── uk/                           # Ukrainian copies of the guides in this directory
 │   ├── ARGOCD_IMAGE_UPDATER.md       # Guide on eliminating CI commits to main via Argo CD Image Updater
 │   ├── CI_SECURITY_PIPELINE.md       # Detailed breakdown of the DevSecOps CI/CD pipeline and security gates
 │   ├── DEVELOPER_WORKFLOW.md         # Developer guide for branch promotion (dev -> staging -> main) and local checks
@@ -153,7 +159,7 @@ my-microservice-project/
 
 ```
 
-For a complete visual overview of the network topology, AWS resources, and Kubernetes workloads, see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) (or [`docs/ARCHITECTURE_UA.md`](./docs/ARCHITECTURE_UA.md)).
+For a complete visual overview of the network topology, AWS resources, and Kubernetes workloads, see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md). The same guides in Ukrainian are in [`docs/uk/`](./docs/uk/).
 
 ## Modules Overview
 
@@ -263,7 +269,7 @@ Deploys Argo CD and **Argo CD Image Updater** into the `argocd` namespace as the
 
 Deploys Prometheus and **Grafana** observability into the `monitoring` namespace via Terraform and Helm:
 
-* **Prometheus Stack (`monitoring.tf` & `values.yaml`)**: Installs `prometheus-community/prometheus` with `prometheus-server` (`ClusterIP`, `3d` retention, `5Gi` `ebs-gp3` PersistentVolumeClaim), `kube-state-metrics`, and `prometheus-node-exporter` (DaemonSet across all 5 EKS nodes). `alertmanager` and `prometheus-pushgateway` are disabled by default to fit `t3.small` pod density and memory budgets.
+* **Prometheus Stack (`monitoring.tf` & `values.yaml`)**: Installs `prometheus-community/prometheus` with `prometheus-server` (`ClusterIP`, `3d` retention, `5Gi` `ebs-gp3` PersistentVolumeClaim), `kube-state-metrics`, and `prometheus-node-exporter` (DaemonSet on the `general` and `prod` node groups). `alertmanager` and `prometheus-pushgateway` are disabled by default to fit `t3.small` pod density and memory budgets.
 
 * **Grafana Visualization (`monitoring.tf` & `grafana-values.yaml`)**: Installs `grafana/grafana` (`requests: 50m CPU / 128Mi RAM`, `limits: 250m CPU / 256Mi RAM`) backed by a `2Gi` `ebs-gp3` PersistentVolumeClaim (`grafana.db`), exposed over HTTPS (`https://grafana.dvankevich.pp.ua`) via `ingress-nginx` and `cert-manager` (`letsencrypt-prod`), with a generated admin password stored in `grafana-admin-secret` and `Prometheus (main)` pre-configured as the default data source.
 
@@ -793,18 +799,12 @@ dig +short jenkins.dvankevich.pp.ua
 
 ```
 
-### 2. Ensure Sufficient Cluster Capacity (5 Nodes)
+### 2. Check Cluster Capacity
 
-Ensure `desired_size = 5`, `min_size = 5`, and `max_size = 6` are set in `main.tf` and verify active node capacity via AWS CLI so there are enough pod slots and memory for the Jenkins controller, Argo CD + Image Updater, Prometheus + Grafana monitoring, and dynamic CI agent pods alongside Django and Multi-AZ `ingress-nginx`:
+`main.tf` sets the `general` node group to desired 4, minimum 3, maximum 9. `modules/eks/node.tf` sets the tainted `prod` group to desired 2, minimum 2, maximum 4. Both groups use `t3.small`. Jenkins, Argo CD, Prometheus, Grafana, and CI agent pods schedule on `general`. Production Django schedules on `prod`. Do not resize `general` to 5/5/6. That is not the configuration in Git.
 
 ```
-aws eks update-nodegroup-config \
-  --region eu-central-1 \
-  --cluster-name eks-cluster-demo \
-  --nodegroup-name general \
-  --scaling-config minSize=5,maxSize=6,desiredSize=5
-
-kubectl get nodes
+kubectl get nodes -L node.kubernetes.io/instance-type,role
 
 ```
 
@@ -848,7 +848,7 @@ kubectl get pvc,pv,pods,svc,ingress,certificate -n jenkins
 
 2. Open **`seed-job`** and click **Build Now** to generate the three branch pipelines (`django-wagtail-ci`, `django-wagtail-ci-dev`, and `django-wagtail-ci-staging`) with the GitHub push trigger enabled.
 
-3. Open **`django-wagtail-ci`** and click **Build Now**. Jenkins spawns an ephemeral Kubernetes pod defined in `Django/jenkins-agent.yaml` (`jnlp`, `sast`, `sec-scan`, and `kaniko` containers, scheduled away from `jenkins-0` via `podAntiAffinity`), runs SAST (`scripts/ci/sast.sh`) and Secret/IaC checks (`scripts/ci/sec-scan.sh`), and executes Kaniko (`scripts/ci/build-push.sh`, `--snapshot-mode=redo --use-new-run --compressed-caching=false` under a `1450Mi` memory limit) to build `Django/Dockerfile` and push `:latest` and `:<BUILD_NUMBER>` to Amazon ECR without modifying Git.
+3. Open **`django-wagtail-ci`** and click **Build Now**. Jenkins spawns an ephemeral Kubernetes pod defined in `Django/jenkins-agent.yaml` (`jnlp`, `sast`, `sec-scan`, `kaniko`, and `dast` containers, scheduled away from `jenkins-0` via `podAntiAffinity`). It runs SAST (`scripts/ci/sast.sh`), Secret/IaC checks (`scripts/ci/sec-scan.sh`), and Django/Wagtail unit tests (`scripts/ci/unit-tests.sh`) before Kaniko. Kaniko (`scripts/ci/build-push.sh`, `--snapshot-mode=redo --use-new-run --compressed-caching=false` under a `1450Mi` memory limit) builds `Django/Dockerfile` and pushes `:latest` and `:<BUILD_NUMBER>` to Amazon ECR without modifying Git. The `sast` container keeps `requests.memory: 128Mi` and a `1150Mi` limit so the unit-test install fits. Pod scheduling still uses the `832Mi` request total.
 
 ## Deploy Argo CD, Image Updater & End-to-End GitOps CI/CD Pipeline
 
@@ -920,7 +920,7 @@ In GitHub (`dvankevich/my-microservice-project` → **Settings → Webhooks → 
 
 ### 6. End-to-End GitOps Flow Overview
 
-```
+```mermaid
 flowchart TD
     Dev(["Developer"]) -->|"1. git push (main / staging / dev)"| GitHub[("GitHub Repository<br/>dvankevich/my-microservice-project<br/>(Clean branches — no CI commits)")]
     GitHub -->|"2. Webhook POST /github-webhook/"| Jenkins["Jenkins Controller<br/>(jenkins namespace)"]
@@ -928,14 +928,15 @@ flowchart TD
 
     subgraph Agent ["Kubernetes Pod Agent (IRSA)"]
         SAST["sast Container<br/>(Bandit & Semgrep)"] -->|"Pass"| SecScan["sec-scan Container<br/>(Gitleaks & Trivy IaC)"]
-        SecScan -->|"Pass"| Kaniko["kaniko Container<br/>(Build Django/Dockerfile)"]
+        SecScan -->|"Pass"| Tests["sast Container<br/>(manage.py test)"]
+        Tests -->|"Pass"| Kaniko["kaniko Container<br/>(Build Django/Dockerfile)"]
     end
 
     Kaniko -->|"4. Push :BUILD_NUMBER & :latest<br/>(or :dev-N / :staging-N)"| ECR[("Amazon ECR<br/>lesson-5-ecr")]
 
     ImgUpdater["Argo CD Image Updater<br/>(argocd namespace)"] -->|"5. Poll newest-build tags (1m)"| ECR
     ImgUpdater -->|"6. Override image.tag parameter<br/>(write-back-method: argocd)"| ArgoCD["Argo CD<br/>(argocd namespace)"]
-    ArgoCD -->|"7. Sync charts/django-app"| GitHub
+    GitHub -->|"7. Helm chart on main<br/>charts/django-app"| ArgoCD
     ArgoCD -->|"8. Automated Sync (Helm)"| EKS["Amazon EKS Cluster<br/>(wagtail / wagtail-staging / wagtail-dev)"]
     EKS -.->|"9. Pull image tag"| ECR
     EKS <-->|"10. PostgreSQL (port 5432)"| RDS[("Amazon RDS / Aurora<br/>wagtail-db")]
@@ -946,13 +947,15 @@ flowchart TD
 
 2. GitHub triggers the matching Jenkins job (`django-wagtail-ci`, `django-wagtail-ci-dev`, or `django-wagtail-ci-staging`) via the webhook.
 
-3. The ephemeral agent pod runs **SAST** (`Bandit` + `Semgrep`) and **Secret/IaC scans** (`Gitleaks` + `Trivy`). If any gate fails, the build stops before building an image and archives JSON reports.
+3. The ephemeral agent pod runs **SAST** (`Bandit`, and `Semgrep` when full scans are on) and **Secret/IaC scans** (`Gitleaks` + `Trivy`). On `dev`, Semgrep, the image scan, and DAST stay off unless the commit message contains `[with scans]`.
 
-4. Once security gates pass, **Kaniko** builds `Django/Dockerfile` and pushes `:<BUILD_NUMBER>` and `:latest` (or `:dev-<BUILD_NUMBER>` / `:staging-<BUILD_NUMBER>`) to ECR (no commits are pushed back to Git).
+4. **Unit tests** then run in the `sast` container (`mysite.settings.test`, SQLite). If they fail, Kaniko does not push an image.
 
-5. **Argo CD Image Updater** polls Amazon ECR every minute, detects the newest build tag matching the environment's pattern, and updates the `image.tag` Helm parameter directly on the corresponding Argo CD `Application` resource (`write-back-method: argocd`).
+5. **Kaniko** builds `Django/Dockerfile` and pushes `:<BUILD_NUMBER>` and `:latest` (or `:dev-<BUILD_NUMBER>` / `:staging-<BUILD_NUMBER>`) to ECR. Jenkins does not commit the tag back to Git.
 
-6. Argo CD executes a zero-downtime rolling update in `wagtail` (or `wagtail-dev` / `wagtail-staging`), which connects to the managed Amazon RDS PostgreSQL database.
+6. **Argo CD Image Updater** polls Amazon ECR every minute, detects the newest build tag matching the environment's pattern, and updates the `image.tag` Helm parameter directly on the corresponding Argo CD `Application` resource (`write-back-method: argocd`).
+
+7. Argo CD rolls out the new pod in `wagtail` (or `wagtail-dev` / `wagtail-staging`). The pod connects to the managed Amazon RDS PostgreSQL database. On `staging`, and on `dev` when the commit contains `[with scans]`, Jenkins then runs the Trivy image scan and OWASP ZAP against the new deployment. `main` runs the image scan and skips DAST.
 
 The tag prefix comes from the checked-out branch (`origin/dev` becomes `dev`). Full details on multi-branch environments, pipeline security checks, and developer workflows are available in [`docs/DEV_STAGING.md`](./docs/DEV_STAGING.md), [`docs/CI_SECURITY_PIPELINE.md`](./docs/CI_SECURITY_PIPELINE.md), and [`docs/DEVELOPER_WORKFLOW.md`](./docs/DEVELOPER_WORKFLOW.md).
 
@@ -998,7 +1001,7 @@ terraform apply -target=module.cluster_addons -target=module.monitoring
 
 ### 4. Verify Storage, Pods, TLS Certificate, and Access Grafana
 
-Confirm that both PVCs (`prometheus-server` and `grafana`) are `Bound` to EBS volumes, `grafana` reaches `1/1 Running`, `node-exporter` runs on all 5 nodes, and `grafana-tls` reaches `READY: True`:
+Confirm that both PVCs (`prometheus-server` and `grafana`) are `Bound` to EBS volumes, `grafana` reaches `1/1 Running`, `node-exporter` runs on every worker including the `prod` group, and `grafana-tls` reaches `READY: True`:
 
 ```
 kubectl get sc ebs-gp3
@@ -1043,6 +1046,8 @@ kubectl get secret -n monitoring grafana-admin-secret -o jsonpath='{.data.admin-
 
    * **`Secret & IaC Scan (Gitleaks & Trivy)`:** Scans Git history for leaked secrets and checks Terraform/Helm/Dockerfile configs (`scripts/ci/sec-scan.sh`).
 
+   * **`Unit Tests (Django / Wagtail)`:** Installs `Django/requirements.txt` in the `sast` container and runs `manage.py test home search mysite` with `mysite.settings.test`. A failure stops the build before Kaniko.
+
    * **`Build & Push Docker Image to ECR`:** Kaniko builds `Django/Dockerfile` (`scripts/ci/build-push.sh`), pushes the build tag (and `:latest` on `main`) to ECR, and completes cleanly without making any commits to Git.
 
 4. In the build summary page under **Build Artifacts**, inspect the generated security reports: `bandit-report.json`, `semgrep-report.json`, `gitleaks-report.json`, and `trivy-iac-report.json`.
@@ -1055,8 +1060,8 @@ Confirm via AWS CLI that the new build tag exists in your ECR repository:
 aws ecr describe-images \
   --repository-name lesson-5-ecr \
   --region eu-central-1 \
-  --query 'sort_by(imageDetails,& imagePushedAt)[*].{Tags:imageTags,PushedAt:imagePushedAt}' \
-  --output table
+  --query 'sort_by(imageDetails,& imagePushedAt)[-8:].[imagePushedAt,join(`,`, imageTags)]' \
+  --output text
 
 ```
 
@@ -1070,7 +1075,7 @@ aws ecr describe-images \
 
 3. Verify the status indicators at the top of the application view:
 
-   * **App Health:** **`Healthy`** (all pods, services, ingress, certificate, and HPA are operational).
+   * **App Health:** **`Healthy`**. Production includes the HPA (`2–6`). Dev and staging run one replica with autoscaling disabled, so those Applications have no HPA.
 
    * **Current Sync Status:** **`Synced`** to `main` (displays the developer's latest commit SHA without automated CI tag commits).
 

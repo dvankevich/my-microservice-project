@@ -1,10 +1,12 @@
 # Local Development Setup (Wagtail + PostgreSQL)
 
+> **Language:** English is the canonical version of this guide. Ukrainian: [../docs/uk/LOCAL-RUN.md](../docs/uk/LOCAL-RUN.md).
+
 This document describes how to run the project locally for development.
 
 ## Requirements
 
-- Python 3.11+
+- Python 3.12+ (the project image uses Python 3.13; Django 6.1 does not support 3.11)
 - Docker (for running PostgreSQL)
 - `pip` and `venv`
 
@@ -67,18 +69,7 @@ SECRET_KEY=your-secret-key-here
 
 ## 4. Configure the database
 
-In `mysite/settings/dev.py` make sure the `DATABASES` setting uses PostgreSQL via environment variables.
-
-Also add `"django.contrib.postgres"` to `INSTALLED_APPS` in `mysite/settings/base.py`.  
-This is required because Wagtail uses PostgreSQL full-text search fields (`SearchVectorField`, `GinIndex`) when the database backend is PostgreSQL:
-
-```python
-INSTALLED_APPS = [
-    # ...
-    "django.contrib.postgres",   # required for Wagtail + PostgreSQL
-    # ...
-]
-```
+`mysite/settings/dev.py` already reads PostgreSQL from the environment variables above. `django.contrib.postgres` is already in `INSTALLED_APPS` in `mysite/settings/base.py`. Wagtail uses it for PostgreSQL full-text search fields when the database engine is PostgreSQL. Do not add the app a second time.
 
 ## 5. Apply migrations and create a superuser
 

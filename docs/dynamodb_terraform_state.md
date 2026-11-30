@@ -1,16 +1,18 @@
-# Чому таблиця DynamoDB більше не потрібна для Terraform State
+# Why a DynamoDB table is no longer needed for Terraform state
 
-## Контекст
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/dynamodb_terraform_state.md](uk/dynamodb_terraform_state.md).
 
-Раніше для безпечного зберігання файлу стану (`terraform.tfstate`) в AWS S3 використовували зв'язку з двох сервісів:
-- **Amazon S3** — для зберігання самого файлу стану;
-- **Amazon DynamoDB** — для механізму блокування стану (*state locking*), щоб два процеси Terraform не змінювали інфраструктуру одночасно.
+## Context
 
-У нових версіях Terraform (починаючи з **1.10.0**) параметр `dynamodb_table` у блоці `backend "s3"` оголошено застарілим (`deprecated`), а натомість додано нативне блокування безпосередньо через S3.
+Previously, safely storing the state file (`terraform.tfstate`) in AWS S3 used two services together:
+- **Amazon S3** — to store the state file itself;
+- **Amazon DynamoDB** — for state locking, so that two Terraform processes would not change the infrastructure at the same time.
 
-## Як це працює зараз
+Terraform **1.10** added experimental file locking in S3 (`use_lockfile`). In Terraform **1.11** that locking became generally available, and the `dynamodb_table` parameter in the `backend "s3"` block was declared deprecated.
 
-У файлі `backend.tf` увімкнено параметр:
+## How it works now
+
+`backend.tf` enables this parameter:
 
 ```hcl
 terraform {
@@ -24,11 +26,11 @@ terraform {
 }
 ```
 
-Коли `use_lockfile = true`, під час виконання `terraform plan` або `terraform apply` Terraform автоматично створює тимчасовий файл блокування (`.tflock`) поруч із файлом стану в тому ж S3-бакеті та видаляє його після завершення операції.
+When `use_lockfile = true`, during `terraform plan` or `terraform apply` Terraform automatically creates a temporary lock file (`.tflock`) next to the state file in the same S3 bucket and deletes it after the operation finishes.
 
-## Переваги відмови від DynamoDB
+## Benefits of dropping DynamoDB
 
-1. **Менше інфраструктури:** не потрібно створювати, підтримувати та оплачувати окрему таблицю DynamoDB.
-2. **Простіші права доступу (IAM):** достатньо налаштувати доступи лише для одного сервісу — S3, без додаткових політик для DynamoDB.
-3. **Актуальний стандарт Terraform:** конфігурація не викликає попереджень `Warning: Deprecated Parameter` під час ініціалізації (`terraform init`).
-4. **Повноцінний захист від конфліктів:** блокування при паралельних запусках продовжує працювати завдяки механізмам узгодженості та умовного запису S3.
+1. **Less infrastructure:** there is no need to create, maintain, and pay for a separate DynamoDB table.
+2. **Simpler access rights (IAM):** it is enough to configure access for a single service — S3 — with no extra DynamoDB policies.
+3. **The current Terraform standard:** the configuration does not raise `Warning: Deprecated Parameter` during initialization (`terraform init`).
+4. **Full protection against conflicts:** locking for parallel runs still works, thanks to S3 consistency and conditional writes.

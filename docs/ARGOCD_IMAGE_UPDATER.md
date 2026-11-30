@@ -1,53 +1,55 @@
-# Усунення зайвих комітів CI у гілку `main` за допомогою Argo CD Image Updater
+# Eliminating extra CI commits to `main` with Argo CD Image Updater
 
-Цей документ описує, чому виникала проблема постійних автокомітів у гілку `main` під час роботи CI/CD та як її було вирішено шляхом впровадження **Argo CD Image Updater** із механізмом `write-back-method: argocd`.
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/ARGOCD_IMAGE_UPDATER.md](uk/ARGOCD_IMAGE_UPDATER.md).
 
----
-
-## 1. У чому полягала проблема
-
-У початковій реалізації GitOps-циклу передача номера нового Docker-образу з Jenkins у Kubernetes відбувалася через редагування Git-репозиторію:
-
-1. Розробник робив `git push` у гілку `main`.
-2. Jenkins збирав образ через Kaniko і пушив його в Amazon ECR із тегом `${BUILD_NUMBER}` (наприклад, `:27`).
-3. Окремий sidecar-контейнер `git` у Jenkins клонував репозиторій, змінював поле `image.tag` у файлі `charts/django-app/values.yaml` та робив автокоміт `chore(cd): update django-app image tag to 27 [skip ci]` безпосередньо в `main`.
-4. Argo CD відстежував зміни в `charts/django-app/values.yaml` і оновлював Deployment у кластері.
-
-### Недоліки такого підходу
-
-* **Постійна розсинхронізація локальної гілки `main`:** після кожного білду розробник мусив робити `git pull`, перш ніж відправити наступний коміт (інакше Git відхиляв `push` через новіший коміт від Jenkins).
-* **Конфлікти при командній роботі:** коли кілька розробників одночасно вносять зміни, автокоміти CI створюють зайві merge-коміти або конфлікти у `values.yaml`.
-* **Засмічення історії Git:** технічні коміти зі зміною цифри тегу змішуються зі змістовною історією розробки коду та інфраструктури.
-* **Потреба у `[skip ci]` та правах на запис у GitHub:** без перевірки `[skip ci]` у `Jenkinsfile` автокоміт запускав нескінченний цикл збірок, а токену GitHub у Jenkins доводилося надавати права `Contents: Read and write`.
+This document describes why CI/CD kept making automatic commits to the `main` branch and how that was fixed by introducing **Argo CD Image Updater** with `write-back-method: argocd`.
 
 ---
 
-## 2. Архітектурне рішення
+## 1. What the problem was
 
-Щоб повністю прибрати запис у Git з боку CI, обов'язки були розділені між Jenkins та контролером **Argo CD Image Updater**:
+In the original GitOps cycle, the new Docker image number was passed from Jenkins to Kubernetes by editing the Git repository:
 
-* **Jenkins (CI)** відповідає виключно за збірку Docker-образу з `Django/Dockerfile` та публікацію його в Amazon ECR із тегами `${BUILD_NUMBER}` і `latest`. Робота з Git у `Jenkinsfile` повністю видалена.
-* **Argo CD Image Updater (CD)** працює всередині кластера EKS (у неймспейсі `argocd`), кожну хвилину опитує Amazon ECR, знаходить останній числовий тег (`regexp:^[0-9]+$`) і **напряму оновлює Helm-параметри `image.repository` та `image.tag` у ресурсі `Application` (`django-app`) всередині Kubernetes** (`writeBackConfig.method: argocd`).
+1. A developer ran `git push` to the `main` branch.
+2. Jenkins built the image with Kaniko and pushed it to Amazon ECR with the tag `${BUILD_NUMBER}` (for example, `:27`).
+3. A separate `git` sidecar container in Jenkins cloned the repository, changed the `image.tag` field in `charts/django-app/values.yaml`, and made an automatic commit `chore(cd): update django-app image tag to 27 [skip ci]` directly to `main`.
+4. Argo CD watched changes in `charts/django-app/values.yaml` and updated the Deployment in the cluster.
 
-У результаті:
-* Файл `charts/django-app/values.yaml` у гілці `main` завжди залишається незмінним (`tag: "latest"` як базове значення).
-* Гілка `main` містить **лише коміти розробників**.
-* Argo CD синхронізує маніфести з `main`, але під час рендерингу Helm-чарту підставляє актуальний номер збірки (наприклад, `29`), записаний Image Updater-ом.
+### Drawbacks of this approach
+
+* **The local `main` branch was constantly out of date:** after every build the developer had to `git pull` before pushing the next commit (otherwise Git rejected the `push` because of a newer commit from Jenkins).
+* **Conflicts during team work:** when several developers change the repository at the same time, CI autocommits create extra merge commits or conflicts in `values.yaml`.
+* **Cluttered Git history:** technical commits that only change the tag number mix with the meaningful history of code and infrastructure.
+* **Need for `[skip ci]` and GitHub write access:** without a `[skip ci]` check in the `Jenkinsfile`, an autocommit started an infinite build loop, and the GitHub token in Jenkins had to be granted `Contents: Read and write`.
 
 ---
 
-## 3. Що саме було змінено в репозиторії
+## 2. Architectural decision
 
-### А. Спрощення `Django/Jenkinsfile`
+To remove Git writes from CI entirely, responsibilities were split between Jenkins and the **Argo CD Image Updater** controller:
 
-* Із шаблону под-агента видалено контейнер `git`.
-* Видалено стадію `Update Chart Tag in Git`.
-* Тепер пайплайн складається лише з перевірки середовища та збірки/пушу образу контейнером `kaniko`.
-* Права GitHub Personal Access Token у Jenkins зменшено з `Contents: Read and write` до **`Contents: Read-only`**.
+* **Jenkins (CI)** builds the Docker image from `Django/Dockerfile` and publishes it to Amazon ECR. The `main` job sets the tags `${BUILD_NUMBER}` and `latest`. The `dev` and `staging` jobs set `dev-<BUILD_NUMBER>` and `staging-<BUILD_NUMBER>` and do not touch `latest`. Before the build, the pipeline runs Bandit, Gitleaks, Trivy IaC, and Django/Wagtail unit tests. Semgrep, Trivy Image, and DAST are disabled on `dev` until the commit message contains `[with scans]`. Jenkins no longer commits `image.tag` to Git. `git rev-parse` and `git log` remain only to determine the branch and the `[skip ci]` marker.
+* **Argo CD Image Updater (CD)** runs inside the EKS cluster (in the `argocd` namespace), polls Amazon ECR every minute, finds the newest numeric tag (`regexp:^[0-9]+$`), and **directly updates the Helm parameters `image.repository` and `image.tag` on the `Application` resource (`django-app`) inside Kubernetes** (`writeBackConfig.method: argocd`).
 
-### Б. Базовий тег у `charts/django-app/values.yaml`
+As a result:
+* The file `charts/django-app/values.yaml` on the `main` branch always stays unchanged (`tag: "latest"` as the base value).
+* The `main` branch contains **only developer commits**.
+* Argo CD syncs manifests from `main`, but while rendering the Helm chart it substitutes the current build number (for example, `29`) written by Image Updater.
 
-У `charts/django-app/values.yaml` зафіксовано статичне значення за замовчуванням, яке більше не змінюється ботами:
+---
+
+## 3. What changed in the repository
+
+### A. Simplifying `Django/Jenkinsfile`
+
+* The `git` container was removed from the pod-agent template. The pod now has five containers: `jnlp`, `sast`, `sec-scan`, `kaniko`, `dast`.
+* The `Update Chart Tag in Git` stage was removed.
+* Current stages: `Verify Environment`, `SAST`, `Secret & IaC Scan`, `Unit Tests`, `Build & Push`, `Container Image Scan`, `DAST`.
+* The GitHub Personal Access Token rights in Jenkins were reduced from `Contents: Read and write` to **`Contents: Read-only`**.
+
+### B. Base tag in `charts/django-app/values.yaml`
+
+`charts/django-app/values.yaml` now has a static default that bots no longer change:
 
 ```yaml
 image:
@@ -56,65 +58,65 @@ image:
   pullPolicy: Always
 ```
 
-### В. Автоматична авторизація в Amazon ECR через IRSA (`modules/argo-cd/argo_cd.tf`)
+### C. Automatic Amazon ECR authorization via IRSA (`modules/argo-cd/argo_cd.tf`)
 
-Тимчасовий пароль доступу до приватного реєстру Amazon ECR діє 12 годин. Щоб `argocd-image-updater` завжди мав дійсні облікові дані без збереження статичних ключів AWS:
+The temporary password for the private Amazon ECR registry lasts 12 hours. So that `argocd-image-updater` always has valid credentials without storing static AWS keys:
 
-1. Створено IAM-роль `eks-cluster-demo-argocd-ecr-role` (через **IRSA** для `ServiceAccount` `ecr-token-refresher` у неймспейсі `argocd`) із правами `ecr:GetAuthorizationToken`, `ecr:ListImages`, `ecr:DescribeImages`, `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`.
-2. Додано початковий `Job` (`ecr-token-init`) та періодичний `CronJob` (`ecr-token-refresh`, розклад `0 */6 * * *`), які використовують двохетапну схему без зайвого трафіку через NAT Gateway:
-   * `initContainer` (`public.ecr.aws/aws-cli/aws-cli:latest`) отримує токен ECR і записує його в спільний том `emptyDir` (`/token/ecr-password`).
-   * `container` (`alpine/kubectl:latest`) створює або оновлює секрет `ecr-credentials` типу `kubernetes.io/dockerconfigjson` у неймспейсі `argocd`.
+1. An IAM role `eks-cluster-demo-argocd-ecr-role` was created (via **IRSA** for the `ServiceAccount` `ecr-token-refresher` in the `argocd` namespace) with the permissions `ecr:GetAuthorizationToken`, `ecr:ListImages`, `ecr:DescribeImages`, `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`.
+2. An initial `Job` (`ecr-token-init`) and a periodic `CronJob` (`ecr-token-refresh`, schedule `0 */6 * * *`) were added. They use a two-step scheme that avoids extra traffic through the NAT Gateway:
+   * An `initContainer` (`public.ecr.aws/aws-cli/aws-cli:latest`) obtains the ECR token and writes it to a shared `emptyDir` volume (`/token/ecr-password`).
+   * A `container` (`alpine/kubectl:latest`) creates or updates the `ecr-credentials` secret of type `kubernetes.io/dockerconfigjson` in the `argocd` namespace.
 
-### Г. Контролер та CRD `ImageUpdater` (`modules/argo-cd/`)
+### D. The controller and the `ImageUpdater` CRD (`modules/argo-cd/`)
 
-1. **`modules/argo-cd/image-updater-values.yaml`:** налаштовано опитування ECR з інтервалом `--interval 1m`, підключення секрету `pullsecret:argocd/ecr-credentials` та обмеження ресурсів (`requests: 25m CPU / 64Mi RAM`, `limits: 100m CPU / 128Mi RAM`) під вузли `t3.small`.
-2. **`modules/argo-cd/charts/templates/image-updater.yaml` та `charts/values.yaml`:** створено ресурс `ImageUpdater` (`apiVersion: argocd-image-updater.argoproj.io/v1alpha1`):
-   * `updateStrategy: "newest-build"` — вибирає найсвіжіший зібраний образ;
-   * `allowTags: "regexp:^[0-9]+$"` — для прода враховує лише числові теги білдів Jenkins (`28`, `29`, ...), ігноруючи плаваючий тег `latest` і префіксні теги інших оточень;
-   * `writeBackConfig.method: "argocd"` — записує вибраний тег безпосередньо в `spec.source.helm.parameters` об'єкта `Application` (`django-app`) без комітів у Git.
-   * `django-app-dev-updater` приймає лише `regexp:^dev-[0-9]+$` і пише тег в Application `django-app-dev`. `django-app-staging-updater` приймає лише `regexp:^staging-[0-9]+$` і пише тег в `django-app-staging`. В обох явно стоїть `updateStrategy: newest-build`. Теги `dev-10` і `staging-10` не є semver, і без цієї стратегії рядок `dev-9` виявився б новішим за `dev-10`. `namePattern` — glob на повне ім'я, тож `django-app` не збігається з `django-app-dev`. Jenkins з гілок `dev` і `staging` не пушить тег `latest`. Повний опис оточень — у [`DEV_STAGING.md`](./DEV_STAGING.md).
+1. **`modules/argo-cd/image-updater-values.yaml`:** ECR polling is configured with `--interval 1m`, the secret `pullsecret:argocd/ecr-credentials` is attached, and resources are limited (`requests: 25m CPU / 64Mi RAM`, `limits: 100m CPU / 128Mi RAM`) for `t3.small` nodes.
+2. **`modules/argo-cd/charts/templates/image-updater.yaml` and `charts/values.yaml`:** an `ImageUpdater` resource was created (`apiVersion: argocd-image-updater.argoproj.io/v1alpha1`):
+   * `updateStrategy: "newest-build"` — selects the most recently built image;
+   * `allowTags: "regexp:^[0-9]+$"` — for production, only numeric Jenkins build tags (`28`, `29`, ...) are considered, ignoring the floating `latest` tag and prefixed tags from other environments;
+   * `writeBackConfig.method: "argocd"` — writes the chosen tag directly into `spec.source.helm.parameters` of the `Application` object (`django-app`) with no commits to Git.
+   * `django-app-dev-updater` accepts only `regexp:^dev-[0-9]+$` and writes the tag to the Application `django-app-dev`. `django-app-staging-updater` accepts only `regexp:^staging-[0-9]+$` and writes the tag to `django-app-staging`. Both explicitly set `updateStrategy: newest-build`. The tags `dev-10` and `staging-10` are not semver, and without this strategy the string `dev-9` would be newer than `dev-10`. `namePattern` is a glob on the full name, so `django-app` does not match `django-app-dev`. Jenkins from the `dev` and `staging` branches does not push the `latest` tag. The full environment description is in [`DEV_STAGING.md`](./DEV_STAGING.md).
 
 ---
 
-## 4. Схема нового процесу CI/CD
+## 4. Diagram of the new CI/CD process
 
 ```mermaid
 flowchart TD
-    Dev(["Розробник"]) -->|"1. git push у main"| GitHub[("GitHub (гілка main)<br/>Жодних автокомітів від CI")]
+    Dev(["Developer"]) -->|"1. git push to main"| GitHub[("GitHub (main branch)<br/>No autocommits from CI")]
     GitHub -->|"2. Webhook"| Jenkins["Jenkins (Kaniko Agent)"]
-    Jenkins -->|"3. Push :29 та :latest"| ECR[("Amazon ECR<br/>lesson-5-ecr")]
+    Jenkins -->|"3. Push :29 and :latest"| ECR[("Amazon ECR<br/>lesson-5-ecr")]
 
-    Updater["Argo CD Image Updater<br/>(опитування кожну 1 хв)"] -->|"4. Пошук нового тегу ^[0-9]+$"| ECR
-    Updater -->|"5. Запис image.tag=29<br/>(write-back-method: argocd)"| ArgoCD["Argo CD Application<br/>(django-app)"]
-    ArgoCD -->|"6. Читання чарту з main"| GitHub
-    ArgoCD -->|"7. Rolling Update у wagtail"| EKS["EKS Deployment<br/>(image: ...:29)"]
+    Updater["Argo CD Image Updater<br/>(poll every 1 min)"] -->|"4. Find a new tag ^[0-9]+$"| ECR
+    Updater -->|"5. Write image.tag=29<br/>(write-back-method: argocd)"| ArgoCD["Argo CD Application<br/>(django-app)"]
+    ArgoCD -->|"6. Read the chart from main"| GitHub
+    ArgoCD -->|"7. Rolling Update in wagtail"| EKS["EKS Deployment<br/>(image: ...:29)"]
 ```
 
 ---
 
-## 5. Команди для перевірки та діагностики
+## 5. Commands for checks and diagnostics
 
-* **Перевірити статус ресурсу `ImageUpdater`:**
+* **Check the status of the `ImageUpdater` resource:**
   ```bash
   kubectl get imageupdater -n argocd
   ```
 
-* **Перевірити, який тег Image Updater передав у Argo CD `Application`:**
+* **Check which tag Image Updater passed to the Argo CD `Application`:**
   ```bash
   kubectl get application django-app -n argocd -o jsonpath='{.spec.source.helm.parameters}'; echo
   ```
 
-* **Перевірити фактичний образ у запущеному `Deployment` застосунку:**
+* **Check the actual image on the running application `Deployment`:**
   ```bash
   kubectl get deploy django-app-django -n wagtail -o jsonpath='{.spec.template.spec.containers[0].image}'; echo
   ```
 
-* **Переглянути логи роботи `argocd-image-updater`:**
+* **View `argocd-image-updater` logs:**
   ```bash
   kubectl logs -n argocd -l app.kubernetes.io/name=argocd-image-updater --tail=30
   ```
 
-* **Перевірити розклад оновлення токена ECR (`CronJob`):**
+* **Check the ECR token refresh schedule (`CronJob`):**
   ```bash
   kubectl get cronjob ecr-token-refresh -n argocd
   kubectl get secret ecr-credentials -n argocd

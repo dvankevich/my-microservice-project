@@ -1,75 +1,77 @@
-# Оточення dev і staging
+# dev and staging environments
 
-Пуш у гілку `dev` збирає образ і викладає його на `https://django-app-dev.dvankevich.pp.ua`. Пуш у `staging` робить те саме для `https://django-app-staging.dvankevich.pp.ua`. Прод (`main` → `https://django-app.dvankevich.pp.ua`) лишається з 2–6 репліками і HPA.
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/DEV_STAGING.md](uk/DEV_STAGING.md).
 
-Маніфести всіх трьох оточень Argo CD читає з гілки `main`. Гілка вибирає лише код у образі і префікс тега. Окремий чарт на `dev` чи `staging` не ведеться, інакше Ingress і змінні середовища розійшлися б із `main`.
+A push to the `dev` branch builds an image and deploys it to `https://django-app-dev.dvankevich.pp.ua`. A push to `staging` does the same for `https://django-app-staging.dvankevich.pp.ua`. Production (`main` → `https://django-app.dvankevich.pp.ua`) stays at 2–6 replicas with HPA.
 
-## Що куди потрапляє
+Argo CD reads the manifests of all three environments from the `main` branch. The branch selects only the code in the image and the tag prefix. A separate chart is not maintained for `dev` or `staging`; otherwise Ingress and environment variables would drift from `main`.
+
+## What goes where
 
 | | prod | dev | staging |
 | --- | --- | --- | --- |
 | Jenkins job | `django-wagtail-ci` | `django-wagtail-ci-dev` | `django-wagtail-ci-staging` |
-| Гілка | `main` | `dev` | `staging` |
-| Теги в ECR `lesson-5-ecr` | `:<номер>` і `:latest` | `:dev-<номер>` | `:staging-<номер>` |
+| Branch | `main` | `dev` | `staging` |
+| Tags in ECR `lesson-5-ecr` | `:<number>` and `:latest` | `:dev-<number>` | `:staging-<number>` |
 | Image Updater | `django-app-updater`, `regexp:^[0-9]+$` | `django-app-dev-updater`, `regexp:^dev-[0-9]+$` | `django-app-staging-updater`, `regexp:^staging-[0-9]+$` |
 | Application | `django-app` | `django-app-dev` | `django-app-staging` |
 | Namespace | `wagtail` | `wagtail-dev` | `wagtail-staging` |
 | Values | `values.yaml` | `values.yaml` + `values-dev.yaml` | `values.yaml` + `values-staging.yaml` |
-| Репліки | 2, HPA 2–6 | 1, без HPA | 1, без HPA |
+| Replicas | 2, HPA 2–6 | 1, no HPA | 1, no HPA |
 | Service | `LoadBalancer` | `ClusterIP` | `ClusterIP` |
-| База на RDS `wagtail-db` | `wagtail` | `wagtail_dev` | `wagtail_staging` |
+| Database on RDS `wagtail-db` | `wagtail` | `wagtail_dev` | `wagtail_staging` |
 | S3 | `wagtail-media-lesson5` | `wagtail-media-lesson5-dev` | `wagtail-media-lesson5-staging` |
-| IRSA-роль | `eks-cluster-demo-django-media` | `eks-cluster-demo-django-media-dev` | `eks-cluster-demo-django-media-staging` |
-| Хост | `django-app.dvankevich.pp.ua` | `django-app-dev.dvankevich.pp.ua` | `django-app-staging.dvankevich.pp.ua` |
+| IRSA role | `eks-cluster-demo-django-media` | `eks-cluster-demo-django-media-dev` | `eks-cluster-demo-django-media-staging` |
+| Host | `django-app.dvankevich.pp.ua` | `django-app-dev.dvankevich.pp.ua` | `django-app-staging.dvankevich.pp.ua` |
 
-Один ECR. Префікс тега не дає dev-образу потрапити на прод: прод-оновлювач приймає лише голі числа. `namePattern` в Image Updater — це glob на повне ім'я, тож шаблон `django-app` не чіпає `django-app-dev`.
+One ECR. The tag prefix keeps a dev image from landing on prod: the prod updater accepts only bare numbers. `namePattern` in Image Updater is a glob on the full name, so the pattern `django-app` does not touch `django-app-dev`.
 
-`:latest` пушить тільки job гілки `main`. Job `dev` і `staging` цей тег не перезаписують.
+`:latest` is pushed only by the `main` branch job. The `dev` and `staging` jobs do not overwrite this tag.
 
-## Ланцюжок після пуша
+## Chain after a push
 
 ```mermaid
 flowchart LR
-    Git["git push у dev або staging"] --> Jenkins["Jenkins job цієї гілки"]
-    Jenkins --> ECR["ECR: dev-N або staging-N"]
+    Git["git push to dev or staging"] --> Jenkins["Jenkins job for this branch"]
+    Jenkins --> ECR["ECR: dev-N or staging-N"]
     ECR --> Updater["Image Updater newest-build"]
     Updater --> App["Application: image.tag"]
-    App --> Pod["Под у wagtail-dev або wagtail-staging"]
+    App --> Pod["Pod in wagtail-dev or wagtail-staging"]
 ```
 
-1. Той самий GitHub webhook шле push на `https://jenkins.dvankevich.pp.ua/github-webhook/`.
-2. Seed у `modules/jenkins/values.yaml` описує три `pipelineJob`. Кожен дивиться свою гілку (`*/main`, `*/dev`, `*/staging`).
-3. `Django/Jenkinsfile` збирає `Django/Dockerfile` через Kaniko. Префікс тега береться з гілки, яку Jenkins вже зачекаутив: `main` дає номер білда і `:latest`, `dev` і `staging` дають `dev-4` чи `staging-4`.
-4. Відповідний Image Updater раз на хвилину бере найсвіжіший дозволений тег і записує `image.tag` у свій Application. Коміту в Git немає. Це той самий `write-back-method: argocd`, що й для прода. Подробиці самого механізму — у [`ARGOCD_IMAGE_UPDATER.md`](./ARGOCD_IMAGE_UPDATER.md).
-5. Argo CD синхронізує чарт `charts/django-app` з `main` і накладає overlay. Под стартує з `migrate` проти своєї бази.
+1. The same GitHub webhook sends the push to `https://jenkins.dvankevich.pp.ua/github-webhook/`.
+2. The seed in `modules/jenkins/values.yaml` describes three `pipelineJob`s. Each watches its own branch (`*/main`, `*/dev`, `*/staging`).
+3. `Django/Jenkinsfile` builds `Django/Dockerfile` with Kaniko. The tag prefix is taken from the branch Jenkins has already checked out: `main` yields the build number and `:latest`; `dev` and `staging` yield `dev-4` or `staging-4`.
+4. The matching Image Updater takes the newest allowed tag once a minute and writes `image.tag` on its Application. There is no commit to Git. This is the same `write-back-method: argocd` as for production. Details of the mechanism itself are in [`ARGOCD_IMAGE_UPDATER.md`](./ARGOCD_IMAGE_UPDATER.md).
+5. Argo CD syncs the chart `charts/django-app` from `main` and applies the overlay. The pod starts with `migrate` against its own database.
 
-У звичайному `pipelineJob` Jenkins Git кладе в `GIT_BRANCH` ім'я з префіксом репозиторію: `origin/main`, `origin/dev`, `origin/staging`. Jenkinsfile зрізає `origin/` (також `refs/heads/`, `refs/remotes/` і `remotes/`) і з цієї назви вибирає тег. Окремі змінні job для гілки не використовуються: плагін EnvInject не встановлений, тож блок `environmentVariables` у seed їх не передає в пайплайн. Ім'я job додатково має збігатися з гілкою: `django-wagtail-ci-dev` збирає лише `dev`.
+In an ordinary `pipelineJob`, Jenkins Git puts a name with a repository prefix into `GIT_BRANCH`: `origin/main`, `origin/dev`, `origin/staging`. The Jenkinsfile strips `origin/` (also `refs/heads/`, `refs/remotes/`, and `remotes/`) and selects the tag from that name. The seed in `modules/jenkins/values.yaml` does not set `TRACKED_BRANCH` or `IMAGE_TAG_PREFIX`. The EnvInject plugin is not installed, so those variables would not reach the pipeline anyway. The job name must additionally match the branch: `django-wagtail-ci-dev` builds only `dev`.
 
-Теги `dev-1`, `dev-2`, `dev-10` не є semver `X.Y.Z`. Без явної стратегії Image Updater сортує їх як рядки, і після дев'ятого білда `dev-9` виглядає новішим за `dev-10`. Тому в `django-app-dev-updater` і `django-app-staging-updater` стоїть `updateStrategy: newest-build`: вибирається образ, який останнім з'явився в ECR. Та сама стратегія вже була у прод-оновлювача.
+The tags `dev-1`, `dev-2`, `dev-10` are not semver `X.Y.Z`. Without an explicit strategy, Image Updater sorts them as strings, and after the ninth build `dev-9` looks newer than `dev-10`. That is why `django-app-dev-updater` and `django-app-staging-updater` have `updateStrategy: newest-build`: the image that appeared in ECR last is selected. The same strategy was already on the prod updater.
 
-## Файли в репозиторії
+## Files in the repository
 
-* `Django/Jenkinsfile` — перевірка гілки, префікс тега, `:latest` лише для `main`.
-* `modules/jenkins/values.yaml` — два додаткові job у seed DSL.
-* `charts/django-app/values-dev.yaml` і `values-staging.yaml` — одна репліка, HPA вимкнено, `Service` типу `ClusterIP`, свій хост, своя база, свій бакет і свій ARN ролі. Решта змінних лишається в `values.yaml`; `AWS_STORAGE_BUCKET_NAME` і `AWS_S3_CUSTOM_DOMAIN` підставляються з `media.bucket`.
-* `modules/argo-cd/charts/values.yaml` — Application `django-app-dev` і `django-app-staging` плюс два Image Updater. `createSecrets=false`, automated sync, `CreateNamespace=true`.
-* `modules/media-s3` — необов'язковий `name_suffix`. Порожній суфікс лишає прод-роль `eks-cluster-demo-django-media`. У `main.tf` модуль викликається ще двічі: `media_s3_dev` і `media_s3_staging`. Кожна роль пише лише у свій бакет і довіряє лише `system:serviceaccount:<namespace>:django`.
+* `Django/Jenkinsfile` — branch check, tag prefix, `:latest` only for `main`.
+* `modules/jenkins/values.yaml` — two additional jobs in the seed DSL.
+* `charts/django-app/values-dev.yaml` and `values-staging.yaml` — one replica, HPA disabled, `Service` of type `ClusterIP`, its own host, its own database, its own bucket, and its own role ARN. The rest of the variables stay in `values.yaml`; `AWS_STORAGE_BUCKET_NAME` and `AWS_S3_CUSTOM_DOMAIN` are substituted from `media.bucket`.
+* `modules/argo-cd/charts/values.yaml` — Applications `django-app-dev` and `django-app-staging` plus two Image Updaters. `createSecrets=false`, automated sync, `CreateNamespace=true`.
+* `modules/media-s3` — optional `name_suffix`. An empty suffix leaves the prod role `eks-cluster-demo-django-media`. In `main.tf` the module is called two more times: `media_s3_dev` and `media_s3_staging`. Each role writes only to its own bucket and trusts only `system:serviceaccount:<namespace>:django`.
 * `outputs.tf` — `media_s3_dev_bucket_name`, `media_s3_dev_role_arn`, `media_s3_staging_bucket_name`, `media_s3_staging_role_arn`.
-* `scripts/cicd.sh status` показує також `wagtail-dev` і `wagtail-staging`.
+* `scripts/cicd.sh status` also shows `wagtail-dev` and `wagtail-staging`.
 
-`topologySpreadConstraints` у шаблоні Deployment не змінювались. На одній репліці вони нічого не додають.
+`topologySpreadConstraints` in the Deployment template were not changed. On a single replica they add nothing.
 
-## Що зроблено в кластері поза Git
+## What was done in the cluster outside Git
 
-Секрети в репозиторій не потрапляли.
+Secrets did not go into the repository.
 
-* Terraform застосовано для `module.media_s3_dev`, `module.media_s3_staging`, `module.argo_cd` і `module.jenkins`. Прод-бакет і прод-роль не перейменовувались.
-* На RDS `wagtail-db` створені бази `wagtail_dev` і `wagtail_staging`, власник `wagtail_user`. Окремий інстанс RDS не піднімався. Спільна база з продом небезпечна: `Django/entrypoint.sh` на старті виконує `migrate`.
-* Секрети `django-app-dev-secret` у `wagtail-dev` і `django-app-staging-secret` у `wagtail-staging` містять `SECRET_KEY` і `POSTGRES_PASSWORD`. На них стоїть `argocd.argoproj.io/sync-options=Prune=false`, як на прод-секреті.
-* CNAME `django-app-dev` і `django-app-staging` вказують на той самий ingress ELB, що й прод. cert-manager виписав сертифікати Let's Encrypt для обох імен.
-* Service типу `ClusterIP` отримує внутрішню адресу один раз. Рестарт пода, новий образ і sync Argo її не змінюють. Нова адреса з'являється, лише якщо Service видалити і створити знову. Зовнішній трафік іде на спільний ELB ingress-nginx, не на цей ClusterIP. Окремий AWS LoadBalancer для dev і staging не створювався.
+* Terraform was applied for `module.media_s3_dev`, `module.media_s3_staging`, `module.argo_cd`, and `module.jenkins`. The prod bucket and the prod role were not renamed.
+* Databases `wagtail_dev` and `wagtail_staging` were created on RDS `wagtail-db`, owner `wagtail_user`. A separate RDS instance was not brought up. A database shared with production is unsafe: `Django/entrypoint.sh` runs `migrate` on startup.
+* Secrets `django-app-dev-secret` in `wagtail-dev` and `django-app-staging-secret` in `wagtail-staging` contain `SECRET_KEY` and `POSTGRES_PASSWORD`. They have `argocd.argoproj.io/sync-options=Prune=false`, as on the prod secret.
+* CNAMEs `django-app-dev` and `django-app-staging` point to the same ingress ELB as production. cert-manager issued Let's Encrypt certificates for both names.
+* A Service of type `ClusterIP` receives an internal address once. A pod restart, a new image, and an Argo sync do not change it. A new address appears only if the Service is deleted and created again. External traffic goes to the shared ingress-nginx ELB, not to this ClusterIP. A separate AWS LoadBalancer for dev and staging was not created.
 
-## Перевірка
+## Verification
 
 ```bash
 kubectl get application -n argocd
@@ -79,7 +81,7 @@ curl -fsS -o /dev/null -w "dev:%{http_code}\n" https://django-app-dev.dvankevich
 curl -fsS -o /dev/null -w "staging:%{http_code}\n" https://django-app-staging.dvankevich.pp.ua/
 ```
 
-У dev і staging має бути одна доступна репліка, жоден HPA і сертифікат `Ready`. Теги ECR дивляться так: у відповіді в одного образу буває кілька тегів, тому колонку `imageTags` не варто друкувати таблицею AWS CLI.
+In dev and staging there should be one available replica, no HPA, and a certificate `Ready`. ECR tags are inspected like this: in the response one image can have several tags, so the `imageTags` column should not be printed as an AWS CLI table.
 
 ```bash
 aws ecr describe-images \
@@ -89,13 +91,13 @@ aws ecr describe-images \
   --output text
 ```
 
-Після пуша в `dev` з'являється тег `dev-<номер>` і параметр `image.tag` у Application `django-app-dev`. Для `staging` тег має вигляд `staging-<номер>`. Голий числовий тег і `:latest` з цих job не з'являються.
+After a push to `dev`, a tag `dev-<number>` appears, and so does the `image.tag` parameter on Application `django-app-dev`. For `staging` the tag looks like `staging-<number>`. A bare numeric tag and `:latest` do not appear from these jobs.
 
-Зупинити поди без видалення Ingress, сертифікатів і секретів:
+Stop the pods without deleting Ingress, certificates, and secrets:
 
 ```bash
 ./scripts/dev-staging.sh stop
 ./scripts/dev-staging.sh start
 ```
 
-Скрипт ставить Helm-параметр `replicaCount=0` на Application, бо інакше Argo CD selfHeal поверне одну репліку. Продакшн він не чіпає. Деталі команд — у [`scripts/README.md`](../scripts/README.md).
+The script sets the Helm parameter `replicaCount=0` on the Application, because otherwise Argo CD selfHeal would bring one replica back. It does not touch production. Command details are in [`scripts/README.md`](../scripts/README.md).

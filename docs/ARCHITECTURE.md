@@ -1,5 +1,7 @@
 # AWS & Kubernetes Infrastructure Architecture
 
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/ARCHITECTURE.md](uk/ARCHITECTURE.md).
+
 This document provides a visual diagram and architectural overview of the network topology, AWS cloud resources (`eu-central-1`), GitOps CI/CD pipeline, and workloads running inside the Amazon EKS cluster, provisioned and managed via Terraform, Helm, Jenkins, and Argo CD.
 
 ## Overall Infrastructure & Network Diagram
@@ -10,7 +12,7 @@ flowchart TB
     subgraph External ["External & SaaS Services"]
         Users(["End Users / Administrator<br/>HTTPS / HTTP"])
         Dev(["Developer / Operator<br/>git push & kubectl"])
-        DNS["DNS Provider (dvankevich.pp.ua)<br/>CNAME: django-app, django-app-dev,<br/>django-app-staging, jenkins, argocd"]
+        DNS["DNS Provider (dvankevich.pp.ua)<br/>CNAME: django-app, django-app-dev,<br/>django-app-staging, jenkins, argocd, grafana"]
         LetsEncrypt["Let's Encrypt ACME<br/>(HTTP-01 TLS)"]
         GitHub[("GitHub Repository<br/>dvankevich/my-microservice-project")]
     end
@@ -67,7 +69,7 @@ flowchart TB
                         JenkinsIng["Ingress: jenkins.dvankevich.pp.ua (TLS)"]
                         JenkinsCtrl["Jenkins Controller (jenkins-0)<br/>JCasC + seed-job (Django/Jenkinsfile)"]
                         JenkinsSA["ServiceAccount: jenkins-sa (IRSA)"]
-                        KanikoPod["Ephemeral Pod Agent<br/>(jnlp + Kaniko)"]
+                        KanikoPod["Ephemeral Pod Agent<br/>(jnlp, sast, sec-scan, kaniko, dast)"]
                     end
 
                     subgraph NS_Argo ["Namespace: argocd (GitOps CD)"]
@@ -77,7 +79,8 @@ flowchart TB
 
                     subgraph NS_Mon ["Namespace: monitoring (Observability)"]
                         PromSrv["Prometheus Server (ClusterIP :80)<br/>Retention: 3d • kubernetes_sd_config"]
-                        PromExporters["kube-state-metrics (1 Replica)<br/>node-exporter (DaemonSet: 4 Nodes)<br/>monitoring-extras Helm Chart"]
+                        PromExporters["kube-state-metrics (1 Replica)<br/>node-exporter (DaemonSet on general and prod)<br/>monitoring-extras Helm Chart"]
+                        Grafana["Grafana<br/>grafana.dvankevich.pp.ua<br/>PVC ebs-gp3 2Gi"]
                     end
                 end
 
@@ -112,8 +115,9 @@ flowchart TB
     IngCtrl -->|"django-app.dvankevich.pp.ua"| DjangoIng --> DjangoSvc
     IngCtrl -->|"jenkins.dvankevich.pp.ua"| JenkinsIng --> JenkinsCtrl
     IngCtrl -->|"argocd.dvankevich.pp.ua"| ArgoIng --> ArgoCtrl
+    IngCtrl -->|"grafana.dvankevich.pp.ua"| Grafana
 
-    AppELB -->|"TCP 8000"| DjangoSvc
+    AppELB -->|"TCP 80"| DjangoSvc
     DjangoSvc --> DjangoPods
     HPA -.->|"Autoscale"| DjangoPods
     CfgSec -.->|"Env & Secrets"| DjangoPods
@@ -183,12 +187,12 @@ flowchart TB
 
 ### 3. Traffic Routing, High Availability & TLS
 
-* **Shared L7 Ingress (`ingress-nginx` + `cert-manager`):** Routes HTTPS traffic for `django-app`, `django-app-dev`, `django-app-staging`, `jenkins`, and `argocd` subdomains through a single AWS LoadBalancer with automated TLS certificate issuance and renewal via Let's Encrypt (`letsencrypt-prod`). Dev and staging application Services are `ClusterIP`. Their ClusterIP stays until the Service object is recreated. Public DNS points at the shared ingress ELB, not at that ClusterIP.
+* **Shared L7 Ingress (`ingress-nginx` + `cert-manager`):** Routes HTTPS traffic for `django-app`, `django-app-dev`, `django-app-staging`, `jenkins`, `argocd`, and `grafana` through a single AWS LoadBalancer with automated TLS certificate issuance and renewal via Let's Encrypt (`letsencrypt-prod`). Dev and staging application Services are `ClusterIP`. Their ClusterIP stays until the Service object is recreated. Public DNS points at the shared ingress ELB, not at that ClusterIP. The production application Service is a separate `LoadBalancer` on port 80, targeting container port 8000.
 * **Workload Distribution (`topologySpreadConstraints`):** `ingress-nginx-controller` replicas spread across Availability Zones. Production `django-app-django` pods schedule only onto node group `prod` and spread softly across hostnames and zones (`ScheduleAnyway`). They scale via HPA (`2–6` replicas). Dev and staging do not select those nodes.
 
 ### 4. Cluster Storage & Lightweight Observability (`module.monitoring`)
 
-* **Cluster-Scoped `ebs-gp3` StorageClass:** Provisioned by Terraform inside `module.cluster_addons` (`ebs.csi.aws.com`, `WaitForFirstConsumer`, encrypted `gp3`) so persistent volumes for Jenkins (`10Gi`) and Prometheus (`5Gi`) remain independent of application chart toggles.
+* **Cluster-Scoped `ebs-gp3` StorageClass:** Provisioned by Terraform inside `module.cluster_addons` (`ebs.csi.aws.com`, `WaitForFirstConsumer`, encrypted `gp3`) so persistent volumes for Jenkins (`10Gi`), Prometheus (`5Gi`), and Grafana (`2Gi`) remain independent of application chart toggles.
 * **Prometheus Stack (`namespace: monitoring`):** Deploys `prometheus-server` (`3d` retention, `ClusterIP` exposed locally via `kubectl port-forward`), `kube-state-metrics`, and `prometheus-node-exporter` across all worker nodes, with Alertmanager and Pushgateway disabled to optimize pod density and memory usage on `t3.small` instances.
 
 ### 5. Secretless GitOps CI/CD

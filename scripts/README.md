@@ -1,65 +1,67 @@
-# Керування CI/CD стеком (`cicd.sh`)
+# Managing the CI/CD stack (`cicd.sh`)
 
-Скрипт для швидкої зупинки та запуску **Jenkins**, **Argo CD** та **Argo CD Image Updater** в кластері EKS без впливу на роботу продакшн-застосунку (`wagtail`). Дозволяє звільнити слоти подів та оперативну пам'ять у періоди, коли активна розробка не ведеться.
+> **Language:** English is the canonical version of this guide. Ukrainian: [docs/uk/scripts-README.md](../docs/uk/scripts-README.md).
 
-## Вимоги
+A script to quickly stop and start **Jenkins**, **Argo CD**, and **Argo CD Image Updater** in the EKS cluster without affecting the production application (`wagtail`). It frees pod slots and memory during periods when active development is not going on.
 
-- Встановлений `kubectl` з налаштованим і активним контекстом EKS-кластера.
-- Права на масштабування `Deployment`, `StatefulSet` та керування `CronJob` у неймспейсах `jenkins` і `argocd`.
+## Requirements
 
-## Використання
+- `kubectl` installed, with a configured and active EKS cluster context.
+- Permission to scale `Deployment` and `StatefulSet`, and to manage `CronJob`, in the `jenkins` and `argocd` namespaces.
 
-Надайте скрипту права на виконання (одноразово):
+## Usage
+
+Make the script executable (once):
 
 ```bash
 chmod +x scripts/cicd.sh
 ```
 
-Запуск:
+Run:
 
 ```bash
-./scripts/cicd.sh <команда>
+./scripts/cicd.sh <command>
 ```
 
-| Команда | Опис |
+| Command | Description |
 | :--- | :--- |
-| `start` | Запускає Jenkins, Argo CD та Image Updater і миттєво оновлює токен доступу до Amazon ECR. |
-| `stop` | Масштабує Jenkins та Argo CD до `0` реплік і призупиняє `CronJob` оновлення ECR-токена. |
-| `status` | Показує поточний стан вузлів EKS та подів у неймспейсах `jenkins`, `argocd` і `wagtail`. |
-| `help` | Виводить коротку довідку щодо команд (`-h`, `--help`). |
+| `start` | Starts Jenkins, Argo CD, and Image Updater and immediately refreshes the Amazon ECR access token. |
+| `stop` | Scales Jenkins and Argo CD to `0` replicas and suspends the ECR token refresh `CronJob`. |
+| `status` | Shows the current state of the EKS nodes and of pods in the `jenkins`, `argocd`, `wagtail`, `wagtail-dev`, and `wagtail-staging` namespaces. |
+| `help` | Prints a short command reference (`-h`, `--help`). |
 
-## Особливості роботи
+## How it behaves
 
-- **Збереження даних і продакшну (`stop`):** замість видалення ресурсів через `terraform destroy` скрипт обнуляє кількість реплік. Диск `ebs-gp3` для Jenkins (`10Gi`) та об'єкти `Application` в Argo CD залишаються недоторканими, а застосунок у `wagtail` разом із HPA продовжує штатно працювати.
-- **Актуальний токен Amazon ECR (`start`):** оскільки пароль доступу до ECR діє 12 годин, під час старту скрипт знімає паузу з `cronjob/ecr-token-refresh` і одразу створює одноразову `Job` для його негайного оновлення.
-- **Робота з Cluster Autoscaler:** зупинка CI/CD звільняє 6–7 слотів під поди, завдяки чому автоскейлер приблизно через 10 хвилин може прибрати незавантажену ноду `t3.small`. Під час запуску скрипт закладає таймаут очікування `300s`, щоб Cluster Autoscaler за потреби встиг підняти новий вузол.
+- **Keeping data and production (`stop`):** instead of deleting resources with `terraform destroy`, the script sets the replica count to zero. The `ebs-gp3` disk for Jenkins (`10Gi`) and the `Application` objects in Argo CD stay untouched, and the application in `wagtail`, together with the HPA, keeps running normally.
+- **A current Amazon ECR token (`start`):** because the ECR access password lasts 12 hours, on start the script unsuspends `cronjob/ecr-token-refresh` and immediately creates a one-off `Job` to refresh it.
+- **Working with Cluster Autoscaler:** stopping CI/CD frees 6–7 pod slots, so after about 10 minutes the autoscaler can remove an idle `t3.small` node. On start the script allows a wait timeout of `300s` so that Cluster Autoscaler can bring up a new node if needed.
 
-## Спостереження за Cluster Autoscaler
+## Watching Cluster Autoscaler
 
-Щоб відстежувати реакцію кластера на запуск або зупинку CI/CD у реальному часі, використовуйте логи контролера, його статусний `ConfigMap` та моніторинг нод:
+To follow the cluster's reaction to starting or stopping CI/CD in real time, use the controller logs, its status `ConfigMap`, and node monitoring:
 
 ```bash
-# 1. Логи рішень Cluster Autoscaler у реальному часі
+# 1. Cluster Autoscaler decision logs in real time
 kubectl logs -n kube-system -l app.kubernetes.io/name=aws-cluster-autoscaler -f
 
-# 2. Зведений стан групи вузлів, межі min/max та кандидати на видалення
+# 2. Summary of the node group, min/max bounds, and removal candidates
 kubectl get configmap cluster-autoscaler-status -n kube-system -o yaml
 
-# 3. Відстеження появи або видалення EC2-вузлів у кластері
+# 3. Watch EC2 nodes appear or disappear in the cluster
 kubectl get nodes -w
 ```
 
-### На що звертати увагу
+### What to look for
 
-- **Розширення кластера (`Scale-Up`):** якщо після запуску `./scripts/cicd.sh start` новим подам бракує слотів (11 подів на `t3.small`) або RAM і вони переходять у статус `Pending`, у логах з'явиться рядок `Scale-up: setting group eks-general-... size to X`. Поява нового EC2-вузла та його перехід у статус `Ready` займає 2–4 хвилини.
-- **Очікування перед зменшенням (`Scale-Down`):** після зупинки CI/CD або спаду навантаження автоскейлер перевіряє кожну ноду на можливість безпечного звільнення (`Simulating node removal` → `Node may be removed`). Вузли зі stateful-подами на EBS (`jenkins`, `prometheus`, `grafana`) не чіпаються, а для порожніх нод запускається таймер `Node is unneeded ... duration="..."`.
-- **Видалення зайвої ноди:** щойно таймер простою досягне налаштованого порогу (`10m`), у логах з'явиться `Scale-down: removing node ...` (за умови, що поточна кількість нод більша за `minSize` у `cluster-autoscaler-status`), після чого системні поди переїдуть на інші вузли, а EC2-інстанс буде зупинено.
+- **Cluster scale-up (`Scale-Up`):** if after `./scripts/cicd.sh start` new pods lack slots (11 pods on a `t3.small`) or RAM and move to `Pending`, the logs show `Scale-up: setting group eks-general-... size to X`. A new EC2 node appearing and becoming `Ready` takes 2–4 minutes.
+- **Wait before scale-down (`Scale-Down`):** after CI/CD is stopped or load drops, the autoscaler checks each node for safe removal (`Simulating node removal` → `Node may be removed`). Nodes with stateful pods on EBS (`jenkins`, `prometheus`, `grafana`) are left alone, and empty nodes start a timer `Node is unneeded ... duration="..."`.
+- **Removing an extra node:** once the idle timer reaches the configured threshold (`10m`), the logs show `Scale-down: removing node ...` (provided the current node count is greater than `minSize` in `cluster-autoscaler-status`). System pods then move to other nodes, and the EC2 instance is stopped.
 
-# Керування dev і staging (`dev-staging.sh`)
+# Managing dev and staging (`dev-staging.sh`)
 
-Скрипт зупиняє і знову запускає застосунки в `wagtail-dev` і `wagtail-staging`. Продакшн у `wagtail` не змінюється. Ingress, сертифікати, секрети і бази лишаються на місці: зупинка лише прибирає поди.
+The script stops and starts the applications in `wagtail-dev` and `wagtail-staging` again. Production in `wagtail` is not changed. Ingress, certificates, secrets, and databases stay in place: stopping only removes the pods.
 
-Просте `kubectl scale --replicas=0` Argo CD одразу поверне назад, бо в Application увімкнені `selfHeal` і `replicas: 1`. Тому `stop` записує Helm-параметр `replicaCount=0` в Application, а `start` цей параметр знімає, і чарт знову дає одну репліку.
+A plain `kubectl scale --replicas=0` is reverted by Argo CD immediately, because the Application has `selfHeal` and `replicas: 1` enabled. Therefore `stop` writes the Helm parameter `replicaCount=0` on the Application, and `start` removes that parameter so the chart returns one replica.
 
 ```bash
 chmod +x scripts/dev-staging.sh
@@ -69,10 +71,10 @@ chmod +x scripts/dev-staging.sh
 ./scripts/dev-staging.sh status
 ```
 
-| Команда | Опис |
+| Command | Description |
 | :--- | :--- |
-| `stop` | Масштабує dev і staging до 0 реплік. |
-| `stop dev` / `stop staging` | Зупиняє лише одне оточення. |
-| `start` | Повертає одну репліку для dev і staging. |
-| `start dev` / `start staging` | Запускає лише одне оточення. |
-| `status` | Показує Deployment продакшну, dev і staging і чи стоїть override `replicaCount`. |
+| `stop` | Scales dev and staging to 0 replicas. |
+| `stop dev` / `stop staging` | Stops only one environment. |
+| `start` | Restores one replica for dev and staging. |
+| `start dev` / `start staging` | Starts only one environment. |
+| `status` | Shows the production, dev, and staging Deployments and whether a `replicaCount` override is set. |

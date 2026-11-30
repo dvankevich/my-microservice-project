@@ -1,5 +1,7 @@
 # Prometheus UI & PromQL Practical Guide
 
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/PROMETHEUS_PROMQL.md](uk/PROMETHEUS_PROMQL.md).
+
 This guide explains how to navigate the Prometheus web interface, inspect Kubernetes Service Discovery targets, and run useful PromQL queries tailored to this cluster (`eks-cluster-demo`, `t3.small` worker nodes, and the `wagtail`, `jenkins`, `argocd`, `ingress-nginx`, and `monitoring` namespaces).
 
 ---
@@ -61,7 +63,7 @@ Displays all Kubernetes resources discovered via `kubernetes_sd_config` **before
 
 ### A. EKS Node Capacity & `t3.small` Constraints
 
-Each `t3.small` worker node provides **2 GiB of RAM** and supports a maximum of **11 pods per node** (AWS VPC CNI ENI limit). These queries help monitor headroom across your 4 nodes:
+Each `t3.small` worker node provides **2 GiB of RAM** and supports a maximum of **11 pods per node** (AWS VPC CNI ENI limit). Terraform asks for 4 nodes in the `general` group and 2 in the tainted `prod` group. Cluster Autoscaler can change the live count inside min/max. These queries report whatever nodes are up:
 
 1. **Memory Utilization (%) per Worker Node:**
    ```promql
@@ -130,11 +132,11 @@ Each `t3.small` worker node provides **2 GiB of RAM** and supports a maximum of 
 
 ### C. Jenkins CI & Argo CD GitOps (`jenkins` & `argocd`)
 
-1. **Jenkins Controller & Ephemeral Kaniko Agent Memory Usage (MiB):**
-   Kaniko builds have a `1450Mi` memory limit—plot this query in `Graph` during a CI build to inspect peak memory consumption:
+1. **Jenkins Controller and CI Agent Memory Usage (MiB):**
+   The Kaniko container has a `1450Mi` limit and the `sast` container has a `1150Mi` limit. There is no `git` container. Plot this query in `Graph` during a CI build to inspect peak memory consumption:
    ```promql
    sum by (pod, container) (
-     container_memory_working_set_bytes{namespace="jenkins", container=~"jenkins|kaniko|git|jnlp"}
+     container_memory_working_set_bytes{namespace="jenkins", container=~"jenkins|jnlp|sast|sec-scan|kaniko|dast"}
    ) / 1024 / 1024
    ```
 

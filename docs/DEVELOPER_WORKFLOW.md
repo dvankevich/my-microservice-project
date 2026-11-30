@@ -1,44 +1,46 @@
-# Інструкція для розробників: робота з гілками, перевірки та релізи
+# Developer guide: working with branches, checks, and releases
 
-Цей посібник описує щоденний процес розробки, тестування та просування змін у репозиторії `my-microservice-project`.
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/DEVELOPER_WORKFLOW.md](uk/DEVELOPER_WORKFLOW.md).
+
+This guide describes the day-to-day process of developing, testing, and promoting changes in the `my-microservice-project` repository.
 
 ---
 
-## 1. Модель розгалуження та середовища
+## 1. Branching model and environments
 
-У проєкті використовуються три довгоживучі гілки (`dev`, `staging`, `main`), кожна з яких прив'язана до власного CI-пайплайну в Jenkins, окремої бази даних PostgreSQL, окремого S3-бакета для медіа та ізольованого namespace у кластері EKS:
+The project uses three long-lived branches (`dev`, `staging`, `main`), each tied to its own CI pipeline in Jenkins, a separate PostgreSQL database, a separate S3 bucket for media, and an isolated namespace in the EKS cluster:
 
-| Гілка Git | Джоба Jenkins | Тег образу в ECR | Namespace в EKS | Публічний URL | Режим Django, перевірки та ресурси |
+| Git branch | Jenkins job | Image tag in ECR | Namespace in EKS | Public URL | Django mode, checks, and resources |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`feature/*`** | *(не запускається)* | — | Локально (`docker-compose`) | `http://localhost:8000` | Локальний PostgreSQL у Docker |
-| **`dev`** | `django-wagtail-ci-dev` | `dev-<BUILD>` | `wagtail-dev` | `https://django-app-dev.dvankevich.pp.ua` | `DEBUG=True`, 1 репліка, БД `wagtail_dev`, бакет `wagtail-media-lesson5-dev`. За замовчуванням швидкий CI; повні скани + DAST за маркером `[with scans]`. |
-| **`staging`** | `django-wagtail-ci-staging` | `staging-<BUILD>` | `wagtail-staging` | `https://django-app-staging.dvankevich.pp.ua` | `DEBUG=False`, 1 репліка, БД `wagtail_staging`, бакет `wagtail-media-lesson5-staging`. Повний SAST, Trivy Image та OWASP ZAP DAST завжди. |
-| **`main`** | `django-wagtail-ci` | `<BUILD>` та `latest` | `wagtail` | `https://django-app.dvankevich.pp.ua` | `DEBUG=False`, 2–6 реплік (HPA) на виділених нодах `prod`, БД `wagtail`, бакет `wagtail-media-lesson5`. Повний SAST та Trivy Image завжди (без DAST). |
+| **`feature/*`** | *(does not run)* | — | Locally (`docker-compose`) | `http://localhost/` | Nginx publishes port 80. The `web` service does not expose port 8000 to the outside. Settings are `mysite.settings.docker`. |
+| **`dev`** | `django-wagtail-ci-dev` | `dev-<BUILD>` | `wagtail-dev` | `https://django-app-dev.dvankevich.pp.ua` | `DEBUG=True`, 1 replica, DB `wagtail_dev`, bucket `wagtail-media-lesson5-dev`. Fast CI by default; full scans + DAST with the `[with scans]` marker. |
+| **`staging`** | `django-wagtail-ci-staging` | `staging-<BUILD>` | `wagtail-staging` | `https://django-app-staging.dvankevich.pp.ua` | `DEBUG=False`, 1 replica, DB `wagtail_staging`, bucket `wagtail-media-lesson5-staging`. Full SAST, Trivy Image, and OWASP ZAP DAST always. |
+| **`main`** | `django-wagtail-ci` | `<BUILD>` and `latest` | `wagtail` | `https://django-app.dvankevich.pp.ua` | `DEBUG=False`, 2–6 replicas (HPA) on dedicated `prod` nodes, DB `wagtail`, bucket `wagtail-media-lesson5`. Full SAST and Trivy Image always (no DAST). |
 
-> **Важливо про Helm-чарт (`charts/django-app/`):** Усі три застосунки в Argo CD (`django-app`, `django-app-dev`, `django-app-staging`) рендерять шаблони Helm-чарту з гілки **`main`**. Зміни в коді Python (`Django/`) підхоплюються одразу при пуші у відповідну гілку (`dev` або `staging`), а зміни в шаблонах Kubernetes (`charts/django-app/templates/*.yaml`) або `values-*.yaml` застосовуються в кластері після злиття в `main`.
+> **Important about the Helm chart (`charts/django-app/`):** All three applications in Argo CD (`django-app`, `django-app-dev`, `django-app-staging`) render Helm chart templates from the **`main`** branch. Changes to Python code (`Django/`) are picked up immediately on push to the corresponding branch (`dev` or `staging`), while changes to Kubernetes templates (`charts/django-app/templates/*.yaml`) or `values-*.yaml` are applied in the cluster after the merge into `main`.
 
 ---
 
-## 2. Локальна перевірка безпеки перед комітом
+## 2. Local security check before a commit
 
-Оскільки в Jenkins працюють автоматичні перевірки **SAST**, **Gitleaks** та **Trivy IaC**, рекомендується проганяти їх локально перед відправкою коду в GitHub, щоб не чекати завершення білду в разі дрібної помилки.
+Because Jenkins runs automatic **SAST**, **Gitleaks**, and **Trivy IaC** checks, it is recommended to run them locally before sending code to GitHub, so you do not wait for a build to finish because of a small mistake.
 
-### Встановлення інструментів (одноразово)
+### Installing the tools (one time)
 
 ```bash
 pip install bandit semgrep
-# На macOS (через Homebrew):
+# On macOS (via Homebrew):
 brew install gitleaks trivy
 
 ```
 
-### Команди перевірки перед `git push`
+### Check commands before `git push`
 
 ```bash
-# 1. Перевірка Python-коду (Bandit)
+# 1. Python code check (Bandit)
 bandit -r Django/ -c Django/pyproject.toml --severity-level medium --confidence-level medium
 
-# 2. Перевірка правил Django, Wagtail та Dockerfile (Semgrep)
+# 2. Django, Wagtail, and Dockerfile rule check (Semgrep)
 semgrep scan \
   --config p/python \
   --config p/django \
@@ -48,10 +50,10 @@ semgrep scan \
   --severity ERROR \
   Django/
 
-# 3. Перевірка комітів на випадкові секрети (Gitleaks)
+# 3. Check commits for accidental secrets (Gitleaks)
 gitleaks detect --source . --config .gitleaks.toml --verbose
 
-# 4. Перевірка Helm, Terraform та Dockerfile (Trivy IaC)
+# 4. Helm, Terraform, and Dockerfile check (Trivy IaC)
 trivy config \
   --ignorefile .trivyignore \
   --skip-dirs .terraform \
@@ -63,11 +65,11 @@ trivy config \
 
 ---
 
-## 3. Покроковий процес роботи над задачею
+## 3. Step-by-step process of working on a task
 
-### Крок 1. Створення `feature`-гілки від `dev`
+### Step 1. Create a `feature` branch from `dev`
 
-Ніколи не ведіть розробку напряму в `main` або `staging`. Завжди відгалужуйтеся від актуальної гілки `dev`:
+Never develop directly on `main` or `staging`. Always branch off from the up-to-date `dev` branch:
 
 ```bash
 git checkout dev
@@ -76,7 +78,7 @@ git checkout -b feature/my-new-feature
 
 ```
 
-Для локальної розробки та прогону міграцій використовуйте Docker Compose:
+For local development and running migrations, use Docker Compose:
 
 ```bash
 cd Django
@@ -84,9 +86,9 @@ docker compose up --build
 
 ```
 
-### Крок 2. Перевірка на стенді `dev`
+### Step 2. Check on the `dev` environment
 
-Коли фіча готова і локальні тести пройдені, злийте її в гілку `dev` та відправте в GitHub:
+When the feature is ready and the local tests have passed, merge it into the `dev` branch and push it to GitHub:
 
 ```bash
 git checkout dev
@@ -96,14 +98,14 @@ git push origin dev
 
 ```
 
-**Що відбувається автоматично:**
+**What happens automatically:**
 
-1. GitHub надсилає webhook у Jenkins і запускає **`django-wagtail-ci-dev`** у швидкому режимі (~2–2.5 хв плюс юніт-тести): виконуються `Bandit`, `Gitleaks`, `Trivy IaC`, `manage.py test` у контейнері `sast` і збірка образу через `Kaniko` (`lesson-5-ecr:dev-<N>`). Падіння тестів зупиняє білд до пушу образу.
-2. Протягом 1–2 хвилин Argo CD Image Updater оновлює `django-app-dev`, а `entrypoint.sh` автоматично застосовує міграції в базі `wagtail_dev`.
-3. Перевірте роботу змін на **`https://django-app-dev.dvankevich.pp.ua`** (та за потреби поточний тег розгорнутого образу на `/readyz/`).
+1. GitHub sends a webhook to Jenkins and starts **`django-wagtail-ci-dev`** in fast mode (~2–2.5 min plus unit tests): `Bandit`, `Gitleaks`, `Trivy IaC`, `manage.py test` in the `sast` container, and an image build via `Kaniko` (`lesson-5-ecr:dev-<N>`) run. A test failure stops the build before the image push.
+2. Within 1–2 minutes, Argo CD Image Updater updates `django-app-dev`, and `entrypoint.sh` automatically applies migrations in the `wagtail_dev` database.
+3. Check that the changes work at **`https://django-app-dev.dvankevich.pp.ua`** (and, if needed, the current tag of the deployed image at `/readyz/`).
 
-**Запуск повного циклу перевірок безпеки на `dev` перед релізом:**
-Якщо ви додали нові залежності у `requirements.txt`, змінили `Dockerfile`, налаштування безпеки чи публічні маршрути, перед злиттям у `staging` запустіть повний цикл сканування (`Semgrep` + `Trivy Image` + `OWASP ZAP DAST`), додавши `[with scans]` у повідомлення коміту:
+**Running the full security check cycle on `dev` before a release:**
+If you added new dependencies to `requirements.txt`, changed the `Dockerfile`, security settings, or public routes, before merging into `staging` run the full scan cycle (`Semgrep` + `Trivy Image` + `OWASP ZAP DAST`) by adding `[with scans]` to the commit message:
 
 ```bash
 git commit -m "feat(pages): add new landing block [with scans]"
@@ -111,9 +113,9 @@ git push origin dev
 
 ```
 
-### Крок 3. Просування змін у `staging` (передрелізна перевірка)
+### Step 3. Promote changes to `staging` (pre-release check)
 
-Коли зміни перевірені на `dev` і готові до тестування в умовах, максимально наближених до продакшну (`DEBUG=False`, реальний `ALLOWED_HOSTS` та `CSRF_TRUSTED_ORIGINS`):
+When the changes have been verified on `dev` and are ready for testing under conditions as close as possible to production (`DEBUG=False`, real `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`):
 
 ```bash
 git checkout staging
@@ -123,15 +125,15 @@ git push origin staging
 
 ```
 
-**Що відбувається автоматично:**
+**What happens automatically:**
 
-1. Jenkins запускає **`django-wagtail-ci-staging`** із **повним набором перевірок безпеки** (без потреби в `[with scans]`): `Bandit`, `Semgrep`, `Gitleaks`, `Trivy IaC`, юніт-тести Django/Wagtail, `Kaniko` (`lesson-5-ecr:staging-<N>`), `Trivy Image Scan`.
-2. Після оновлення поду у `wagtail-staging` (перевіряється через `/readyz/`) Jenkins автоматично проводить динамічне сканування **OWASP ZAP** проти **`https://django-app-staging.dvankevich.pp.ua`**.
-3. Переконайтеся, що статичні файли (WhiteNoise), завантаження медіа в S3 та форми авторизації (CSRF) працюють без помилок, а звіт `zap-report.html` у Jenkins не містить критичних попереджень.
+1. Jenkins starts **`django-wagtail-ci-staging`** with the **full set of security checks** (no need for `[with scans]`): `Bandit`, `Semgrep`, `Gitleaks`, `Trivy IaC`, Django/Wagtail unit tests, `Kaniko` (`lesson-5-ecr:staging-<N>`), `Trivy Image Scan`.
+2. After the pod in `wagtail-staging` is updated (checked via `/readyz/`), Jenkins automatically runs an **OWASP ZAP** dynamic scan against **`https://django-app-staging.dvankevich.pp.ua`**.
+3. Make sure that static files (WhiteNoise), media uploads to S3, and login forms (CSRF) work without errors, and that the `zap-report.html` report in Jenkins contains no critical warnings.
 
-### Крок 4. Реліз у продакшн (`main`)
+### Step 4. Release to production (`main`)
 
-Після підтвердження працездатності на `staging` виконайте реліз у `main`:
+After confirming that it works on `staging`, release to `main`:
 
 ```bash
 git checkout main
@@ -141,49 +143,55 @@ git push origin main
 
 ```
 
-**Що відбувається автоматично:**
+**What happens automatically:**
 
-1. Jenkins запускає **`django-wagtail-ci`**, виконує статичні перевірки, юніт-тести Django/Wagtail та `Trivy Image Scan`, і публікує образ із тегами `lesson-5-ecr:<N>` та `lesson-5-ecr:latest` (етап DAST на `main` пропускається, щоб не навантажувати та не павучити продакшн-середовище).
-2. Argo CD Image Updater оновлює `django-app` у namespace `wagtail`.
-3. Kubernetes виконує Zero-Downtime Rolling Update на виділених вузлах `prod` (`https://django-app.dvankevich.pp.ua`).
-4. Перевірте статус синхронізації в Argo CD (`https://argocd.dvankevich.pp.ua`) та метрики навантаження в Grafana (`https://grafana.dvankevich.pp.ua`).
+1. Jenkins starts **`django-wagtail-ci`**, runs static checks, Django/Wagtail unit tests, and `Trivy Image Scan`, and publishes the image with the tags `lesson-5-ecr:<N>` and `lesson-5-ecr:latest` (the DAST stage on `main` is skipped so the production environment is not loaded and not spidered).
+2. Argo CD Image Updater updates `django-app` in the `wagtail` namespace.
+3. Kubernetes performs a Zero-Downtime Rolling Update on the dedicated `prod` nodes (`https://django-app.dvankevich.pp.ua`).
+4. Check the sync status in Argo CD (`https://argocd.dvankevich.pp.ua`) and the load metrics in Grafana (`https://grafana.dvankevich.pp.ua`).
 
 ---
 
-## 4. Правила безпеки та корисні поради
+## 4. Security rules and useful tips
 
-### Робота з секретами та змінними оточення
+### Working with secrets and environment variables
 
-* **Ніколи не комітьте файли `secrets.yaml**` (`charts/django-app/secrets.yaml`, `modules/jenkins/secrets.yaml`). Використовуйте лише шаблони `*.secrets.yaml.example`.
-* **Не додавайте паролі або ключі в `ENV` у `Django/Dockerfile`:** змінні `ENV` зберігаються в метаданих Docker-образу і блокуються правилом Trivy `AVD-DS-0031` (`CRITICAL`). Якщо значення потрібне лише під час збірки (як для `collectstatic`), передавайте його одноразово перед командою `RUN`:
+* **Never commit `secrets.yaml` files** (`charts/django-app/secrets.yaml`, `modules/jenkins/secrets.yaml`). Use only the `*.secrets.yaml.example` templates.
+* **Do not put passwords or keys in `ENV` in `Django/Dockerfile`:** `ENV` variables are stored in Docker image metadata and are blocked by the Trivy rule `AVD-DS-0031` (`CRITICAL`). If a value is needed only at build time (as for `collectstatic`), pass it once before the `RUN` command:
 ```dockerfile
-RUN SECRET_KEY="build-only-dummy-key" python manage.py collectstatic --noinput --clear
+RUN SECRET_KEY="build-only-dummy-key" \
+    POSTGRES_DB=build \
+    POSTGRES_USER=build \
+    POSTGRES_PASSWORD=build \
+    POSTGRES_HOST=localhost \
+    ALLOWED_HOSTS="*" \
+    python manage.py collectstatic --noinput --clear
 
 ```
 
 
 
-### Керування пайплайном через маркери комітів (`[skip ci]` та `[with scans]`)
+### Controlling the pipeline with commit markers (`[skip ci]` and `[with scans]`)
 
-* **`[skip ci]`** — пропускає збірку образу та перевірки коду. Використовуйте **лише** тоді, коли коміт змінює виключно документацію (`README.md`, `docs/*.md`):
+* **`[skip ci]`** — for an automatic run from a webhook, skips the image build and code checks. The marker must be in the commit subject. A manual **Build Now** still runs the pipeline. Use it **only** when the commit changes documentation alone (`README.md`, `docs/*.md`):
 ```bash
 git commit -m "docs: update CI security pipeline documentation [skip ci]"
 
 ```
 
 
-> **Увага:** Ніколи не ставте `[skip ci]`, якщо коміт містить зміни в `Django/`, `scripts/ci/`, `charts/`, `modules/`, `.gitleaks.toml`, `.trivyignore` або `.zap/rules.tsv`.
+> **Warning:** Never add `[skip ci]` if the commit contains changes in `Django/`, `scripts/ci/`, `charts/`, `modules/`, `.gitleaks.toml`, `.trivyignore`, or `.zap/rules.tsv`.
 
 
-* **`[with scans]`** — на гілці `dev` вмикає важкі перевірки (`Semgrep`, `Trivy Image Scan` та `OWASP ZAP DAST`). На гілках `staging` і `main` цей маркер не потрібен — розширені перевірки там працюють за замовчуванням.
-* **Редагування `.zap/rules.tsv`:** колонки в цьому файлі (`id`, `action`, `description`) мають бути розділені виключно символом табуляції (`\t`), інакше парсер OWASP ZAP завершить стадію DAST із кодом помилки `3`.
+* **`[with scans]`** — on the `dev` branch, enables the heavy checks (`Semgrep`, `Trivy Image Scan`, and `OWASP ZAP DAST`). On `staging`, Semgrep, Trivy Image, and DAST are already enabled. On `main`, Semgrep and Trivy Image are already enabled, and DAST never runs: the marker does not enable it on prod.
+* **Editing `.zap/rules.tsv`:** the columns in this file (`id`, `action`, `description`) must be separated only by the tab character (`\t`); otherwise the OWASP ZAP parser finishes the DAST stage with error code `3`.
 
-### Що робити, якщо білд у Jenkins упав
+### What to do if a Jenkins build fails
 
-1. Відкрийте білд у Jenkins (`https://jenkins.dvankevich.pp.ua`) та подивіться, на якій саме стадії зупинилося виконання.
-2. Завантажте відповідний звіт із розділу **Build Artifacts**:
-* `bandit-report.json` / `semgrep-report.json` — вказують точний файл і рядок коду з потенційною вразливістю в Python/Django/Dockerfile.
-* `gitleaks-report.json` — показує коміт і рядок, де знайдено секрет. Якщо це хибне спрацювання на тестовому ключі, додайте шлях у `.gitleaks.toml`; якщо це реальний токен — негайно відкличте (revoke) його в сервісі та перевипустіть новий.
-* `trivy-iac-report.json` — описує помилку конфігурації в Terraform, Helm або `Dockerfile` із посиланням на документацію `https://avd.aquasec.com/...`.
-* `trivy-image-report.json` — містить список виправних вразливостей у пакетах ОС або Python-залежностях зібраного Docker-образу.
-* `zap-report.html` / `zap-report.json` — звіти динамічного сканування OWASP ZAP із переліком знайдених зауважень (`WARN` / `FAIL`) та URL-адрес, на яких вони зафіксовані. Якщо DAST упав через таймаут очікування версії на `/readyz/`, перевірте статус синхронізації відповідного `Application` в Argo CD.
+1. Open the build in Jenkins (`https://jenkins.dvankevich.pp.ua`) and see exactly which stage execution stopped on.
+2. Download the corresponding report from the **Build Artifacts** section:
+* `bandit-report.json` / `semgrep-report.json` — point to the exact file and line of code with a potential vulnerability in Python/Django/Dockerfile.
+* `gitleaks-report.json` — shows the commit and the line where a secret was found. If this is a false positive on a test key, add the path to `.gitleaks.toml`; if it is a real token, immediately revoke it in the service and issue a new one.
+* `trivy-iac-report.json` — describes a configuration error in Terraform, Helm, or the `Dockerfile`, with a link to the documentation `https://avd.aquasec.com/...`.
+* `trivy-image-report.json` — contains the list of fixable vulnerabilities in OS packages or Python dependencies of the built Docker image.
+* `zap-report.html` / `zap-report.json` — OWASP ZAP dynamic scan reports with the list of findings (`WARN` / `FAIL`) and the URLs where they were recorded. If DAST failed because of a timeout waiting for the version on `/readyz/`, check the sync status of the corresponding `Application` in Argo CD.

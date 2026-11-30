@@ -1,6 +1,10 @@
 # Automated Infrastructure & Load Testing Script (`run-tests.sh`)
 
-`run-tests.sh` is an end-to-end verification script for the `django-app` deployment on Amazon EKS. It automates TLS checks, high availability and self-healing tests, zero-downtime rolling updates, external HTTPS load benchmarking with Horizontal Pod Autoscaler (HPA) monitoring, and optional PostgreSQL EBS volume persistence verification, compiling all results into a timestamped Markdown report.
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/AUTOMATED_TESTING.md](uk/AUTOMATED_TESTING.md).
+
+`tests/run-tests.sh` is an end-to-end check of the production `django-app` deployment on Amazon EKS. It checks TLS, high availability and self-healing, a zero-downtime rolling update, external HTTPS load with Horizontal Pod Autoscaler (HPA) monitoring, and, with `--with-db`, the managed Amazon RDS instance. Results go into a timestamped Markdown report.
+
+Django and Wagtail unit tests are a separate command. They run on SQLite and are described in [`../Django/LOCAL-RUN.md`](../Django/LOCAL-RUN.md).
 
 ## Prerequisites
 
@@ -30,8 +34,9 @@ NAMESPACE="wagtail"
 DOMAIN="django-app.dvankevich.pp.ua"
 URL="https://${DOMAIN}/"
 DEPLOYMENT="django-app-django"
-POSTGRES_DEPLOYMENT="django-app-postgres"
 HPA_NAME="django-app-django-hpa"
+AWS_REGION="eu-central-1"
+RDS_INSTANCE_ID="wagtail-db"
 ```
 
 ## Usage
@@ -39,7 +44,7 @@ HPA_NAME="django-app-django-hpa"
 ### 1. Grant Execute Permissions
 
 ```bash
-cd lesson-7
+cd tests
 chmod +x run-tests.sh
 ```
 
@@ -57,16 +62,13 @@ chmod +x run-tests.sh
   ./run-tests.sh --fast
   ```
 
-* **Include PostgreSQL Persistence Check (`--with-db`):**
-  Adds Stage 5, which restarts `django-app-postgres` (using the `Recreate` strategy) and verifies that the AWS EBS `PersistentVolumeClaim` cleanly re-attaches in `Bound` state. *(Note: restarting the single PostgreSQL pod causes brief database unavailability during volume remounting.)*
+* **Include the Amazon RDS check (`--with-db`):**
+  Adds stage 5. From inside the Django pod it runs `python manage.py check --database default`, and if the AWS CLI is available it records the status of the RDS instance `wagtail-db`. The script does not restart a database pod. In-cluster PostgreSQL is off (`postgres.enabled: false` in `charts/django-app/values.yaml`).
   ```bash
   ./run-tests.sh --with-db
   ```
 
-* **Help Menu:**
-  ```bash
-  ./run-tests.sh --help
-  ```
+Any other flag, including `--help`, is rejected. The script prints the two supported options and exits with status 1.
 
 ## Test Stages Breakdown
 
@@ -78,8 +80,8 @@ chmod +x run-tests.sh
    Starts a background HTTP probe loop polling the HTTPS endpoint every `0.5s` while executing `kubectl rollout restart deployment/django-app-django`, verifying that `0` non-`200` responses occur during pod replacement.
 4. **External HTTPS Load Test & HPA Scaling:**
    Captures baseline HPA metrics, runs `hey -z 3m -c 30` against the public HTTPS URL, polls `currentReplicas` every `15s` to record peak scale-out, and (unless `--fast` is set) monitors scale-down back to `minReplicas: 2`.
-5. **PostgreSQL EBS Persistence Check (Optional via `--with-db`):**
-   Triggers a rollout restart of `django-app-postgres` and confirms that the `5Gi` `ebs-gp3` `PersistentVolumeClaim` remains `Bound` without volume attachment conflicts.
+5. **Managed Amazon RDS check (optional, `--with-db`):**
+   Reads `POSTGRES_HOST` and `POSTGRES_PORT` from the Django deployment, runs `python manage.py check --database default` in the pod, and appends `aws rds describe-db-instances` output for `wagtail-db` when the AWS CLI is installed.
 
 ## Output Report
 
@@ -89,25 +91,4 @@ Upon completion, the script writes a self-contained Markdown report to the curre
 test-report-YYYY-MM-DD_HH-MM.md
 ```
 
-> **Tip:** If you run the script frequently during development, consider adding `test-report-*.md` to `lesson-7/.gitignore` so ad-hoc test artifacts are only committed intentionally.
-
-## Taskfile Integration Example
-
-To trigger the test suite via `Taskfile.yml`, add the following tasks:
-
-```yaml
-version: '3'
-
-tasks:
-  test:
-    dir: lesson-7
-    desc: Run automated EKS verification suite (fast mode)
-    cmds:
-      - ./run-tests.sh --fast
-
-  test:full:
-    dir: lesson-7
-    desc: Run full EKS verification suite including HPA scale-down and DB restart
-    cmds:
-      - ./run-tests.sh --with-db
-```
+The repository `.gitignore` does not ignore `test-report-*.md`. Commit a report only when you mean to keep that run.

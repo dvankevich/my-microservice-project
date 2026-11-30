@@ -1,5 +1,7 @@
 # Deployments
 
+> **Language:** English is the canonical version of this guide. Ukrainian: [../docs/uk/DEPLOYMENTS.md](../docs/uk/DEPLOYMENTS.md).
+
 This document describes how to run the Wagtail project locally, with a single Docker container, and with Docker Compose.
 
 ## Local Development (without Docker)
@@ -25,7 +27,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 # Configure .env and settings (see LOCAL-RUN.md)
-# Add "django.contrib.postgres" to INSTALLED_APPS in base.py
+# django.contrib.postgres is already in INSTALLED_APPS in base.py
 
 python manage.py migrate
 python manage.py createsuperuser
@@ -161,7 +163,8 @@ Site is available at http://localhost (via Nginx).
 
 - The same image is used for dev, staging, and production.
 - Only environment variables differ between environments.
-- On EKS, images and documents are stored in the S3 bucket `wagtail-media-lesson5`. Pods write through IRSA (`ServiceAccount: django`). Direct object URLs are public. Static CSS and JavaScript stay in the image.
+- On EKS, images and documents go to the environment's media bucket. Production uses `wagtail-media-lesson5` in namespace `wagtail`. Dev uses `wagtail-media-lesson5-dev` in `wagtail-dev`. Staging uses `wagtail-media-lesson5-staging` in `wagtail-staging`. Pods write through IRSA (`ServiceAccount: django`). Direct object URLs are public. Static CSS and JavaScript stay in the image.
+- Unit tests do not use these buckets. From the `Django/` directory: `DJANGO_SETTINGS_MODULE=mysite.settings.test python manage.py test home search mysite`.
 - Local Docker keeps the `media_data` volume. Files go to S3 only when `AWS_STORAGE_BUCKET_NAME` is set. Local uploads then need AWS credentials in the environment (`aws configure` or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`). Do not put those keys in the Helm chart.
 - Copy existing local media once, from the Django directory:
 

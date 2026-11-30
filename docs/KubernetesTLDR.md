@@ -1,129 +1,131 @@
-### 1. Ноди (Nodes) та ємність кластера
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/KubernetesTLDR.md](uk/KubernetesTLDR.md).
+
+### 1. Nodes and cluster capacity
 
 ```bash
-# Список усіх вузлів, їхній статус (Ready/NotReady) та версія Kubernetes
+# List all nodes, their status (Ready/NotReady), and the Kubernetes version
 kubectl get nodes
 
-# Детальніше: внутрішні/зовнішні IP, версія ОС та ядра
+# More detail: internal/external IPs, OS version, and kernel
 kubectl get nodes -o wide
 
-# Зони доступності (AZ) та типи EC2-інстансів кожної ноди
+# Availability zones (AZ) and the EC2 instance type of each node
 kubectl get nodes -L topology.kubernetes.io/zone,node.kubernetes.io/instance-type
 
-# Точна кількість нод у кластері
+# Exact node count in the cluster
 kubectl get nodes --no-headers | wc -l
 
-# Повна інформація про ноду: доступні ресурси, ліміт подів та список запущених подів
+# Full information about a node: available resources, pod limit, and running pods
 kubectl describe node <node-name>
 
 ```
 
 ---
 
-### 2. Поди (Pods) та їх підрахунок
+### 2. Pods and how to count them
 
 ```bash
-# Усі поди в усіх неймспейсах
+# All pods in all namespaces
 kubectl get pods -A
 
-# Поди в конкретному неймспейсі з прив'язкою до IP та вузла
+# Pods in a specific namespace, with IP and node
 kubectl get pods -n <namespace> -o wide
 
-# Загальна кількість подів у кластері
+# Total pod count in the cluster
 kubectl get pods -A --no-headers | wc -l
 
-# Кількість подів у конкретному неймспейсі
+# Pod count in a specific namespace
 kubectl get pods -n <namespace> --no-headers | wc -l
 
-# Показати лише проблемні поди (Pending, CrashLoopBackOff, Error тощо)
+# Show only unhealthy pods (Pending, CrashLoopBackOff, Error, and so on)
 kubectl get pods -A --field-selector=status.phase!=Running
 
-# Підрахувати, скільки подів запущено на кожній ноді (контроль ліміту подів на вузол)
+# Count how many pods are running on each node (check the per-node pod limit)
 kubectl get pods -A -o wide --no-headers | awk '{print $8}' | sort | uniq -c
 
 ```
 
 ---
 
-### 3. Споживання ресурсів (CPU / RAM / Requests & Limits)
+### 3. Resource usage (CPU / RAM / Requests & Limits)
 
 ```bash
-# Поточне споживання CPU та RAM по нодах (потребує metrics-server)
+# Current CPU and RAM usage by node (requires metrics-server)
 kubectl top nodes
 
-# Поточне споживання CPU та RAM подами в неймспейсі
+# Current CPU and RAM usage by pods in a namespace
 kubectl top pods -n <namespace>
 
-# Топ подів у всьому кластері за споживанням пам'яті (RAM)
+# Top pods in the whole cluster by memory (RAM)
 kubectl top pods -A --sort-by=memory
 
-# Топ подів у всьому кластері за споживанням процесора (CPU)
+# Top pods in the whole cluster by CPU
 kubectl top pods -A --sort-by=cpu
 
-# Зарезервовані ресурси (Requests та Limits у % від ємності) по кожній ноді
+# Reserved resources (Requests and Limits as % of capacity) per node
 kubectl describe nodes | grep -A 5 "Allocated resources"
 
 ```
 
 ---
 
-### 4. Автоскейлінг (HPA та Cluster Autoscaler)
+### 4. Autoscaling (HPA and Cluster Autoscaler)
 
 ```bash
-# Стан Horizontal Pod Autoscaler (поточний CPU %, мін/макс та активні репліки)
+# Horizontal Pod Autoscaler state (current CPU %, min/max, and active replicas)
 kubectl get hpa -A
 
-# Деталі роботи HPA та події масштабування
+# HPA details and scaling events
 kubectl describe hpa <hpa-name> -n <namespace>
 
-# Статус Cluster Autoscaler: межі minSize/maxSize та кандидати нод на видалення
+# Cluster Autoscaler status: minSize/maxSize bounds and node-removal candidates
 kubectl get configmap cluster-autoscaler-status -n kube-system -o yaml
 
-# Останні рішення Cluster Autoscaler у логах
+# Latest Cluster Autoscaler decisions in the logs
 kubectl logs -n kube-system -l app.kubernetes.io/name=aws-cluster-autoscaler --tail=50
 
 ```
 
 ---
 
-### 5. Контролери, мережа та диски
+### 5. Controllers, networking, and disks
 
 ```bash
-# Список усіх Deployments, StatefulSets та DaemonSets
+# List of all Deployments, StatefulSets, and DaemonSets
 kubectl get deploy,sts,ds -A
 
-# Сервіси (ClusterIP, LoadBalancer) та правила маршрутизації Ingress
+# Services (ClusterIP, LoadBalancer) and Ingress routing rules
 kubectl get svc,ingress -A
 
-# Стан дисків та запитів на сховище (PVC / PV)
+# Disk and storage-claim state (PVC / PV)
 kubectl get pvc,pv -A
 
-# Періодичні задачі (CronJob) та разові завдання (Job)
+# Periodic tasks (CronJob) and one-off tasks (Job)
 kubectl get cronjob,jobs -A
 
 ```
 
 ---
 
-### 6. Діагностика, логи та швидке керування
+### 6. Diagnostics, logs, and quick control
 
 ```bash
-# Останні 20 подій у кластері (помилки планування, перезапуски, проблеми з дисками)
+# Last 20 events in the cluster (scheduling errors, restarts, disk problems)
 kubectl get events -A --sort-by='.lastTimestamp' | tail -n 20
 
-# Діагностика конкретного поду (причини статусу Pending або CrashLoopBackOff)
+# Diagnose a specific pod (reasons for Pending or CrashLoopBackOff)
 kubectl describe pod <pod-name> -n <namespace>
 
-# Логи поду в реальному часі (додайте --previous, якщо контейнер впав і перезапустився)
+# Pod logs in real time (add --previous if the container crashed and restarted)
 kubectl logs -f <pod-name> -n <namespace>
 
-# Відкрити інтерактивний термінал усередині контейнера
+# Open an interactive terminal inside the container
 kubectl exec -it <pod-name> -n <namespace> -- /bin/sh
 
-# Ручна зміна кількості реплік (наприклад, 0 для тимчасової зупинки)
+# Manually change the replica count (for example, 0 to stop temporarily)
 kubectl scale deployment <deploy-name> --replicas=<N> -n <namespace>
 
-# Перезапуск застосунку без простою (Zero-Downtime Rolling Restart)
+# Restart the application with no downtime (Zero-Downtime Rolling Restart)
 kubectl rollout restart deployment <deploy-name> -n <namespace>
 
 ```

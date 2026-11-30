@@ -1,6 +1,10 @@
 # Load Testing Guide, HPA & High Availability Verification (`django-app`)
 
+> **Language:** English is the canonical version of this guide. Ukrainian: [uk/LOAD_TESTING.md](uk/LOAD_TESTING.md).
+
 This document describes how to verify **Horizontal Pod Autoscaler (HPA)** behavior and **High Availability (HA) / Self-Healing** resilience for the `django-app-django` deployment on Amazon EKS, along with recorded test results.
+
+The HPA settings below match `charts/django-app/values.yaml` for the production namespace `wagtail`. Dev and staging run one replica with HPA disabled. The terminal transcripts from 20 November 2026 still list an in-cluster `django-app-postgres` pod. That workload is no longer deployed: `postgres.enabled` is `false`, and the application uses Amazon RDS instance `wagtail-db`.
 
 ## HPA Configuration & Scaling Thresholds
 
@@ -36,7 +40,7 @@ kubectl describe hpa django-app-django-hpa -n wagtail
 
 ### Scenario 1: In-Cluster HTTP Load Generator (`busybox`)
 
-Generates continuous internal HTTP requests directly to the `django-app-django` `ClusterIP` service without external network or ingress overhead:
+Generates continuous internal HTTP requests to the `django-app-django` Service DNS name, without going through the public ingress. In production that Service is type `LoadBalancer` and still has a cluster IP, so the name resolves inside the cluster. Dev and staging set the Service to `ClusterIP`.
 
 ```bash
 kubectl run load-generator --rm -it --image=busybox:1.36 --restart=Never -n wagtail -- \
@@ -47,7 +51,7 @@ Press `Ctrl+C` to stop the load test; `--rm` automatically deletes the temporary
 
 ### Scenario 2: External HTTPS Load Testing (`hey`)
 
-Generates external concurrent HTTPS traffic through the full production ingress path (`Internet -> AWS ELB -> ingress-nginx (TLS) -> ClusterIP Service -> Django Pods`):
+Generates external concurrent HTTPS traffic through the production ingress path (`Internet -> shared ingress ELB -> ingress-nginx (TLS) -> Service django-app-django -> Django pods`). Production also has its own LoadBalancer Service on port 80. This scenario uses the ingress host, not that LoadBalancer.
 
 ```bash
 hey -z 3m -c 30 https://django-app.dvankevich.pp.ua/
