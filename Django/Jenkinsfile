@@ -164,4 +164,17 @@ pipeline {
       }
     }
   }
+
+  post {
+    always {
+      script {
+        if (currentBuild.result != 'NOT_BUILT') {
+          container('sast') {
+            sh 'python3 scripts/ci/generate-report.py'
+          }
+          archiveArtifacts artifacts: 'security-report.html,security-report.md', allowEmptyArchive: true
+        }
+      }
+    }
+  }
 }
