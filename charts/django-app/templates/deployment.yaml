@@ -60,6 +60,9 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.service.targetPort }}
+          env:
+            - name: APP_VERSION
+              value: {{ .Values.image.tag | quote }}
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-config
@@ -96,4 +99,3 @@ spec:
                   value: {{ .Values.ingress.host | quote }}
             periodSeconds: 20
             timeoutSeconds: 5
-
