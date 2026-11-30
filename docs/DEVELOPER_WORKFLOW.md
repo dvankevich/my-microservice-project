@@ -12,10 +12,12 @@ The project uses three long-lived branches (`dev`, `staging`, `main`), each tied
 
 | Git branch | Jenkins job | Image tag in ECR | Namespace in EKS | Public URL | Django mode, checks, and resources |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`feature/*`** | *(does not run)* | — | Locally (`docker-compose`) | `http://localhost/` | Nginx publishes port 80. The `web` service does not expose port 8000 to the outside. Settings are `mysite.settings.docker`. |
+| **`feature/*`** | *(does not run)* | — | Locally (`manage.py runserver`) | `http://127.0.0.1:8000` | PostgreSQL in Docker, settings `mysite.settings.dev`. See `Django/LOCAL-RUN.md`. |
 | **`dev`** | `django-wagtail-ci-dev` | `dev-<BUILD>` | `wagtail-dev` | `https://django-app-dev.dvankevich.pp.ua` | `DEBUG=True`, 1 replica, DB `wagtail_dev`, bucket `wagtail-media-lesson5-dev`. Fast CI by default; full scans + DAST with the `[with scans]` marker. |
 | **`staging`** | `django-wagtail-ci-staging` | `staging-<BUILD>` | `wagtail-staging` | `https://django-app-staging.dvankevich.pp.ua` | `DEBUG=False`, 1 replica, DB `wagtail_staging`, bucket `wagtail-media-lesson5-staging`. Full SAST, Trivy Image, and OWASP ZAP DAST always. |
 | **`main`** | `django-wagtail-ci` | `<BUILD>` and `latest` | `wagtail` | `https://django-app.dvankevich.pp.ua` | `DEBUG=False`, 2–6 replicas (HPA) on dedicated `prod` nodes, DB `wagtail`, bucket `wagtail-media-lesson5`. Full SAST and Trivy Image always (no DAST). |
+
+Local development with `python manage.py runserver` is `http://127.0.0.1:8000`. The Compose file `Django/docker-compose.yml` is a different stack: nginx publishes port 80, so that site is `http://localhost/`. The `web` container is not published on port 8000 and uses `mysite.settings.docker`.
 
 > **Important about the Helm chart (`charts/django-app/`):** All three applications in Argo CD (`django-app`, `django-app-dev`, `django-app-staging`) render Helm chart templates from the **`main`** branch. Changes to Python code (`Django/`) are picked up immediately on push to the corresponding branch (`dev` or `staging`), while changes to Kubernetes templates (`charts/django-app/templates/*.yaml`) or `values-*.yaml` are applied in the cluster after the merge into `main`.
 

@@ -12,10 +12,12 @@
 
 | Гілка Git | Джоба Jenkins | Тег образу в ECR | Namespace в EKS | Публічний URL | Режим Django, перевірки та ресурси |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`feature/*`** | *(не запускається)* | — | Локально (`docker-compose`) | `http://localhost/` | Nginx публікує порт 80. Сервіс `web` назовні порт 8000 не відкриває. Налаштування — `mysite.settings.docker`. |
+| **`feature/*`** | *(не запускається)* | — | Локально (`manage.py runserver`) | `http://127.0.0.1:8000` | PostgreSQL у Docker, налаштування `mysite.settings.dev`. Див. `Django/LOCAL-RUN.md`. |
 | **`dev`** | `django-wagtail-ci-dev` | `dev-<BUILD>` | `wagtail-dev` | `https://django-app-dev.dvankevich.pp.ua` | `DEBUG=True`, 1 репліка, БД `wagtail_dev`, бакет `wagtail-media-lesson5-dev`. За замовчуванням швидкий CI; повні скани + DAST за маркером `[with scans]`. |
 | **`staging`** | `django-wagtail-ci-staging` | `staging-<BUILD>` | `wagtail-staging` | `https://django-app-staging.dvankevich.pp.ua` | `DEBUG=False`, 1 репліка, БД `wagtail_staging`, бакет `wagtail-media-lesson5-staging`. Повний SAST, Trivy Image та OWASP ZAP DAST завжди. |
 | **`main`** | `django-wagtail-ci` | `<BUILD>` та `latest` | `wagtail` | `https://django-app.dvankevich.pp.ua` | `DEBUG=False`, 2–6 реплік (HPA) на виділених нодах `prod`, БД `wagtail`, бакет `wagtail-media-lesson5`. Повний SAST та Trivy Image завжди (без DAST). |
+
+Локальна розробка через `python manage.py runserver` відкривається на `http://127.0.0.1:8000`. Файл `Django/docker-compose.yml` — це інший стек: nginx публікує порт 80, тож той сайт є на `http://localhost/`. Контейнер `web` назовні порт 8000 не відкриває і використовує `mysite.settings.docker`.
 
 > **Важливо про Helm-чарт (`charts/django-app/`):** Усі три застосунки в Argo CD (`django-app`, `django-app-dev`, `django-app-staging`) рендерять шаблони Helm-чарту з гілки **`main`**. Зміни в коді Python (`Django/`) підхоплюються одразу при пуші у відповідну гілку (`dev` або `staging`), а зміни в шаблонах Kubernetes (`charts/django-app/templates/*.yaml`) або `values-*.yaml` застосовуються в кластері після злиття в `main`.
 
