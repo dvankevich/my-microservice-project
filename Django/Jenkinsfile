@@ -64,6 +64,7 @@ pipeline {
           def imageTag = tagPrefix ? "${tagPrefix}-${env.BUILD_NUMBER}" : env.BUILD_NUMBER
           env.IMAGE_TAG = imageTag
           env.PUSH_LATEST = tagPrefix ? 'false' : 'true'
+          env.TRACKED_BRANCH = normalizedBranch
 
           echo "Target ECR Repository: ${env.ECR_REPO_URL}"
           echo "Tracked branch: ${normalizedBranch}"
@@ -127,6 +128,32 @@ pipeline {
       post {
         always {
           archiveArtifacts artifacts: 'trivy-image-report.json', allowEmptyArchive: true
+        }
+      }
+    }
+
+    stage('DAST (OWASP ZAP)') {
+      when {
+        expression {
+          currentBuild.result != 'NOT_BUILT' && (env.TRACKED_BRANCH == 'dev' || env.TRACKED_BRANCH == 'staging')
+        }
+      }
+      steps {
+        script {
+          def targetUrl = env.TRACKED_BRANCH == 'dev'
+            ? 'https://django-app-dev.dvankevich.pp.ua'
+            : 'https://django-app-staging.dvankevich.pp.ua'
+
+          container('dast') {
+            withEnv(["DAST_TARGET_URL=${targetUrl}"]) {
+              sh 'sh scripts/ci/dast.sh'
+            }
+          }
+        }
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'zap-report.html,zap-report.json', allowEmptyArchive: true
         }
       }
     }

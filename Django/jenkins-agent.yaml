@@ -68,3 +68,17 @@ spec:
         limits:
           cpu: "1000m"
           memory: "1450Mi"
+    - name: dast
+      image: ghcr.io/zaproxy/zaproxy:stable
+      imagePullPolicy: IfNotPresent
+      command:
+        - sleep
+      args:
+        - 99d
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "384Mi"
+        limits:
+          cpu: "500m"
+          memory: "768Mi"
