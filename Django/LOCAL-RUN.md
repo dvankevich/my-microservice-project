@@ -109,6 +109,16 @@ python manage.py migrate
 python manage.py collectstatic
 ```
 
+## Unit tests
+
+Application tests use SQLite through `mysite.settings.test` and do not need the PostgreSQL container. From the directory that contains `manage.py`:
+
+```bash
+DJANGO_SETTINGS_MODULE=mysite.settings.test .venv/bin/python manage.py test home search mysite
+```
+
+Pass those labels explicitly. Django discovers tests from the current directory, and `.venv` contains third-party `test*.py` files.
+
 ## Stopping
 
 ```bash

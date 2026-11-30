@@ -44,6 +44,7 @@ semgrep scan \
   --config p/django \
   --config p/dockerfile \
   --exclude "Django/mysite/settings/dev.py" \
+  --exclude "Django/mysite/settings/test.py" \
   --severity ERROR \
   Django/
 
