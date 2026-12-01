@@ -200,7 +200,7 @@ module "rds" {
   engine_version_cluster        = "16.4"
   parameter_group_family_aurora = "aurora-postgresql16"
   # Aurora PostgreSQL не підтримує db.t3.micro. db.t3.medium не входить у Free Tier.
-  aurora_instance_class         = "db.t3.medium"
+  aurora_instance_class = "db.t3.medium"
 
   # --- Спільні параметри ---
   instance_class          = "db.t3.micro"

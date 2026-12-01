@@ -20,9 +20,9 @@ resource "aws_rds_cluster" "aurora" {
 
 # Primary Writer Instance
 resource "aws_rds_cluster_instance" "aurora_writer" {
-  count                = var.use_aurora ? 1 : 0
-  identifier           = "${var.name}-writer"
-  cluster_identifier   = aws_rds_cluster.aurora[0].id
+  count              = var.use_aurora ? 1 : 0
+  identifier         = "${var.name}-writer"
+  cluster_identifier = aws_rds_cluster.aurora[0].id
   # db.t3.medium: найменший клас Aurora PostgreSQL. db.t3.micro не підтримується і це не Free Tier.
   instance_class       = var.aurora_instance_class
   engine               = var.engine_cluster
@@ -35,9 +35,9 @@ resource "aws_rds_cluster_instance" "aurora_writer" {
 
 # Read-Only Replicas (опціонально)
 resource "aws_rds_cluster_instance" "aurora_readers" {
-  count                = var.use_aurora ? var.aurora_replica_count : 0
-  identifier           = "${var.name}-reader-${count.index}"
-  cluster_identifier   = aws_rds_cluster.aurora[0].id
+  count              = var.use_aurora ? var.aurora_replica_count : 0
+  identifier         = "${var.name}-reader-${count.index}"
+  cluster_identifier = aws_rds_cluster.aurora[0].id
   # db.t3.medium: найменший клас Aurora PostgreSQL. db.t3.micro не підтримується і це не Free Tier.
   instance_class       = var.aurora_instance_class
   engine               = var.engine_cluster
