@@ -59,9 +59,15 @@ variable "aurora_replica_count" {
   default     = 0
 }
 
+variable "aurora_instance_class" {
+  description = "Клас інстансу Aurora (writer і readers). db.t3.micro для Aurora PostgreSQL недійсний; db.t3.medium не входить у Free Tier."
+  type        = string
+  default     = "db.t3.medium"
+}
+
 # --- Спільні параметри інстансів та БД ---
 variable "instance_class" {
-  description = "Клас інстансу БД (db.t3.micro для Free Tier; db.t3.medium або db.r6g.large для Aurora)"
+  description = "Клас інстансу стандартної RDS (db.t3.micro входить у Free Tier)"
   type        = string
   default     = "db.t3.micro"
 }

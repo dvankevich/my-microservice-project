@@ -635,6 +635,8 @@ module "rds" {
   engine_cluster                = "aurora-postgresql"
   engine_version_cluster        = "16.4"
   parameter_group_family_aurora = "aurora-postgresql16"
+  # Aurora PostgreSQL does not support db.t3.micro. db.t3.medium is not Free Tier.
+  aurora_instance_class         = "db.t3.medium"
 
   # --- Common Configuration ---
   instance_class          = "db.t3.micro"
@@ -678,7 +680,8 @@ module "rds" {
 | `engine_version_cluster` | `string` | `"16.4"` | Engine version for Aurora clusters (must be an AWS-supported Aurora release). | 
 | `parameter_group_family_aurora` | `string` | `"aurora-postgresql16"` | Cluster parameter group family for Aurora. Must match `engine_cluster` and `engine_version_cluster` (e.g., `aurora-postgresql16`, `aurora-mysql8.0`). | 
 | `aurora_replica_count` | `number` | `0` | Number of read-only Aurora replica instances created alongside the primary `writer` instance when `use_aurora = true`. | 
-| `instance_class` | `string` | `"db.t3.micro"` | Compute/memory instance class (`db.t3.micro` for AWS Free Tier standard RDS; `db.t3.medium`, `db.r6g.large`, etc. for Aurora or production). | 
+| `aurora_instance_class` | `string` | `"db.t3.medium"` | Instance class for the Aurora writer and readers. `db.t3.micro` is invalid for Aurora PostgreSQL. `db.t3.medium` is the smallest supported class and is not part of the AWS Free Tier. | 
+| `instance_class` | `string` | `"db.t3.micro"` | Instance class for standard RDS. `db.t3.micro` is AWS Free Tier compatible. | 
 | `db_name` | `string` | *(required)* | Name of the initial database created when the instance or cluster initializes. | 
 | `username` | `string` | *(required)* | Master database administrator username. | 
 | `password` | `string` (`sensitive`) | *(required)* | Master database administrator password (8–128 printable ASCII characters, excluding `/`, `@`, `"`, and spaces). | 
@@ -699,7 +702,7 @@ module "rds" {
 All database architecture settings are controlled via `module "rds"` in `main.tf`:
 
 * **Switch between Standard RDS PostgreSQL and Amazon Aurora PostgreSQL:**
-  Because `engine_cluster = "aurora-postgresql"`, `engine_version_cluster = "16.4"`, and `parameter_group_family_aurora = "aurora-postgresql16"` are already configured in `main.tf`, switching modes requires changing only `use_aurora` and `instance_class`:
+  `engine_cluster = "aurora-postgresql"`, `engine_version_cluster = "16.4"`, `parameter_group_family_aurora = "aurora-postgresql16"`, and `aurora_instance_class = "db.t3.medium"` are already set in `main.tf`. Switching modes is `use_aurora = true`. `instance_class` stays the standard RDS class. `db.t3.medium` is the smallest Aurora PostgreSQL class and is not part of the AWS Free Tier.
 
   * **Standard RDS PostgreSQL (AWS Free Tier compatible):**
 
@@ -713,8 +716,7 @@ All database architecture settings are controlled via `module "rds"` in `main.tf
 
     ```
     use_aurora           = true
-    aurora_replica_count = 1              # 1 primary writer + 1 read-only replica (set 0 for writer-only)
-    instance_class       = "db.t3.medium" # Aurora requires db.t3.medium or db.r* instance classes
+    aurora_replica_count = 1 # 1 primary writer + 1 read-only replica (set 0 for writer-only)
     
     ```
 
