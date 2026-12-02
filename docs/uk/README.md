@@ -1,11 +1,12 @@
-# Українські посібники
+# Посібники українською
 
-> **Мова:** це українська копія набору документів. Основна версія англійською: [../](../) і [../../README.md](../../README.md).
+> **Мова:** це набір документів українською. Основна версія англійською: [../](../) і [../../README.md](../../README.md).
 
 | Посібник | Англійська версія |
 | --- | --- |
 | [README.uk.md](../../README.uk.md) | [README.md](../../README.md) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | [../ARCHITECTURE.md](../ARCHITECTURE.md) |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | [../DEPLOYMENT.md](../DEPLOYMENT.md) |
 | [CI_SECURITY_PIPELINE.md](CI_SECURITY_PIPELINE.md) | [../CI_SECURITY_PIPELINE.md](../CI_SECURITY_PIPELINE.md) |
 | [DEVELOPER_WORKFLOW.md](DEVELOPER_WORKFLOW.md) | [../DEVELOPER_WORKFLOW.md](../DEVELOPER_WORKFLOW.md) |
 | [DEV_STAGING.md](DEV_STAGING.md) | [../DEV_STAGING.md](../DEV_STAGING.md) |

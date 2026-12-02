@@ -1,6 +1,6 @@
 # Чому таблиця DynamoDB більше не потрібна для Terraform State
 
-> **Мова:** це українська копія. Основна версія англійською: [../dynamodb_terraform_state.md](../dynamodb_terraform_state.md).
+> **Мова:** це копія українською. Основна версія англійською: [../dynamodb_terraform_state.md](../dynamodb_terraform_state.md).
 
 ## Контекст
 

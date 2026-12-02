@@ -1,6 +1,6 @@
 # Усунення зайвих комітів CI у гілку `main` за допомогою Argo CD Image Updater
 
-> **Мова:** це українська копія. Основна версія англійською: [../ARGOCD_IMAGE_UPDATER.md](../ARGOCD_IMAGE_UPDATER.md).
+> **Мова:** це копія українською. Основна версія англійською: [../ARGOCD_IMAGE_UPDATER.md](../ARGOCD_IMAGE_UPDATER.md).
 
 Цей документ описує, чому виникала проблема постійних автокомітів у гілку `main` під час роботи CI/CD та як її було вирішено шляхом впровадження **Argo CD Image Updater** із механізмом `write-back-method: argocd`.
 

@@ -1,6 +1,6 @@
 # Архітектура CI/CD та DevSecOps пайплайну
 
-> **Мова:** це українська копія. Основна версія англійською: [../CI_SECURITY_PIPELINE.md](../CI_SECURITY_PIPELINE.md).
+> **Мова:** це копія українською. Основна версія англійською: [../CI_SECURITY_PIPELINE.md](../CI_SECURITY_PIPELINE.md).
 
 Цей документ описує будову, етапи виконання, безпекові бар'єри (Security Gates) та механізм GitOps-доставки для застосунку Django/Wagtail у кластері Amazon EKS.
 

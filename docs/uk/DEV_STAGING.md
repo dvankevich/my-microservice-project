@@ -1,6 +1,6 @@
 # Оточення dev і staging
 
-> **Мова:** це українська копія. Основна версія англійською: [../DEV_STAGING.md](../DEV_STAGING.md).
+> **Мова:** це копія українською. Основна версія англійською: [../DEV_STAGING.md](../DEV_STAGING.md).
 
 Пуш у гілку `dev` збирає образ і викладає його на `https://django-app-dev.dvankevich.pp.ua`. Пуш у `staging` робить те саме для `https://django-app-staging.dvankevich.pp.ua`. Прод (`main` → `https://django-app.dvankevich.pp.ua`) лишається з 2–6 репліками і HPA.
 

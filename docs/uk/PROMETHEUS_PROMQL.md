@@ -1,6 +1,6 @@
 # Практичний посібник з інтерфейсу Prometheus і PromQL
 
-> **Мова:** це українська копія. Основна версія англійською: [../PROMETHEUS_PROMQL.md](../PROMETHEUS_PROMQL.md).
+> **Мова:** це копія українською. Основна версія англійською: [../PROMETHEUS_PROMQL.md](../PROMETHEUS_PROMQL.md).
 
 Цей посібник пояснює, як орієнтуватися у вебінтерфейсі Prometheus, переглядати цілі Kubernetes Service Discovery і виконувати корисні запити PromQL для цього кластера (`eks-cluster-demo`, робочі вузли `t3.small` і неймспейси `wagtail`, `jenkins`, `argocd`, `ingress-nginx` та `monitoring`).
 

@@ -1,6 +1,6 @@
 # Скрипт автоматизованих перевірок інфраструктури та навантаження (`run-tests.sh`)
 
-> **Мова:** це українська копія. Основна версія англійською: [../AUTOMATED_TESTING.md](../AUTOMATED_TESTING.md).
+> **Мова:** це копія українською. Основна версія англійською: [../AUTOMATED_TESTING.md](../AUTOMATED_TESTING.md).
 
 `tests/run-tests.sh` — наскрізна перевірка продакшн-розгортання `django-app` на Amazon EKS. Він перевіряє TLS, високу доступність і самовідновлення, rolling update без простою, зовнішнє HTTPS-навантаження з моніторингом Horizontal Pod Autoscaler (HPA) і, з `--with-db`, керований інстанс Amazon RDS. Результати записуються в Markdown-звіт із позначкою часу.
 
