@@ -53,7 +53,7 @@ flowchart TB
                     direction TB
 
                     subgraph NS_Sys ["Namespace: kube-system & Cluster Storage"]
-                        SysAddons["CoreDNS • VPC CNI • kube-proxy<br/>AWS EBS CSI Driver (IRSA) • Metrics Server"]
+                        SysAddons["CoreDNS • VPC CNI • kube-proxy<br/>AWS EBS CSI Driver (IRSA)<br/>Metrics Server (module.cluster_addons)"]
                         StorageCls["StorageClass: ebs-gp3<br/>(Terraform module.cluster_addons)"]
                     end
 
@@ -193,6 +193,7 @@ flowchart TB
 ### 4. Cluster Storage & Lightweight Observability (`module.monitoring`)
 
 * **Cluster-Scoped `ebs-gp3` StorageClass:** Provisioned by Terraform inside `module.cluster_addons` (`ebs.csi.aws.com`, `WaitForFirstConsumer`, encrypted `gp3`) so persistent volumes for Jenkins (`10Gi`), Prometheus (`5Gi`), and Grafana (`2Gi`) remain independent of application chart toggles.
+* **`metrics-server`:** The same module installs chart `3.14.0` into `kube-system` with `--kubelet-insecure-tls`. HPA reads CPU and memory from it. EKS does not ship this component.
 * **Prometheus Stack (`namespace: monitoring`):** Deploys `prometheus-server` (`3d` retention, `ClusterIP` exposed locally via `kubectl port-forward`), `kube-state-metrics`, and `prometheus-node-exporter` across all worker nodes, with Alertmanager and Pushgateway disabled to optimize pod density and memory usage on `t3.small` instances.
 
 ### 5. Secretless GitOps CI/CD

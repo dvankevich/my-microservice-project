@@ -53,7 +53,7 @@ flowchart TB
                     direction TB
 
                     subgraph NS_Sys ["Неймспейс: kube-system і сховище кластера"]
-                        SysAddons["CoreDNS • VPC CNI • kube-proxy<br/>AWS EBS CSI Driver (IRSA) • Metrics Server"]
+                        SysAddons["CoreDNS • VPC CNI • kube-proxy<br/>AWS EBS CSI Driver (IRSA)<br/>Metrics Server (module.cluster_addons)"]
                         StorageCls["StorageClass: ebs-gp3<br/>(Terraform module.cluster_addons)"]
                     end
 
@@ -193,6 +193,7 @@ flowchart TB
 ### 4. Сховище кластера та легка спостережуваність (`module.monitoring`)
 
 * **Кластерний StorageClass `ebs-gp3`:** Створюється Terraform у `module.cluster_addons` (`ebs.csi.aws.com`, `WaitForFirstConsumer`, шифрований `gp3`), тож постійні томи для Jenkins (`10Gi`), Prometheus (`5Gi`) і Grafana (`2Gi`) не залежать від перемикачів чарту застосунку.
+* **`metrics-server`:** Той самий модуль ставить чарт `3.14.0` у `kube-system` з `--kubelet-insecure-tls`. HPA читає з нього CPU і пам'ять. EKS цей компонент сам не встановлює.
 * **Стек Prometheus (`namespace: monitoring`):** Розгортає `prometheus-server` (зберігання `3d`, `ClusterIP`, локально через `kubectl port-forward`), `kube-state-metrics` і `prometheus-node-exporter` на всіх робочих вузлах. Alertmanager і Pushgateway вимкнені, щоб зменшити щільність подів і споживання пам'яті на інстансах `t3.small`.
 
 ### 5. GitOps CI/CD без статичних секретів

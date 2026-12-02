@@ -83,7 +83,7 @@ my-microservice-project/
 │   │           ├── image-updater.yaml # Шаблон CRD Argo CD ImageUpdater (v1alpha1)
 │   │           └── repository.yaml    # Шаблон Secret Git-репозиторію Argo CD
 │   ├── cluster-addons/
-│   │   ├── main.tf                   # Multi-AZ ingress-nginx, StorageClass ebs-gp3, cert-manager і ClusterIssuer
+│   │   ├── main.tf                   # Multi-AZ ingress-nginx, metrics-server, StorageClass ebs-gp3, cert-manager і ClusterIssuer
 │   │   ├── outputs.tf                # Експортує ingress_elb_hostname і cluster_issuer_name
 │   │   ├── variables.tf              # Кількість реплік Ingress, email ACME і змінні ClusterIssuer
 │   │   └── versions.tf               # Обмеження версій необхідних провайдерів Helm і Kubernetes
@@ -222,9 +222,11 @@ my-microservice-project/
 
 ### `cluster-addons` (`./modules/cluster-addons`)
 
-Створює загальнокластерні ingress, клас сховища та керування TLS-сертифікатами через провайдери Terraform `helm` і `kubernetes`:
+Створює загальнокластерні ingress, метрики для HPA, клас сховища та керування TLS-сертифікатами через провайдери Terraform `helm` і `kubernetes`:
 
 * **Multi-AZ `ingress-nginx` (`main.tf`)**: встановлює `ingress-nginx` з `replicaCount = 2` і `topologySpreadConstraints` за ключем `topology.kubernetes.io/zone` (`maxSkew = 1`, `whenUnsatisfiable = "ScheduleAnyway"`), зі спільним AWS LoadBalancer без точок відмови в одній AZ.
+
+* **`metrics-server` (`main.tf`)**: встановлює чарт `3.14.0` у `kube-system` з `--kubelet-insecure-tls`. Сертифікат kubelet в EKS не збігається з адресою вузла, і без цього аргументу сервер не збирає CPU та пам'ять. `HorizontalPodAutoscaler` бере метрики звідси.
 
 * **Кластерний StorageClass (`main.tf`)**: створює `kubernetes_storage_class_v1.ebs_gp3` (`ebs.csi.aws.com`, `volume_binding_mode = "WaitForFirstConsumer"`, `allow_volume_expansion = true`, зашифровані томи `gp3`) на рівні кластера, щоб постійні томи для Jenkins, Prometheus і Grafana лишалися відокремленими від Helm-чартів застосунку.
 
@@ -501,23 +503,17 @@ kubectl exec deployment/django-app-django -n wagtail -- \
 
 ## Конфігурація Horizontal Pod Autoscaler (HPA)
 
-Amazon EKS не містить `metrics-server` за замовчуванням. Без нього `HorizontalPodAutoscaler` повідомляє `cpu: <unknown>/70%` і не може масштабувати навантаження.
+`module.cluster_addons` ставить чарт `metrics-server` `3.14.0` у `kube-system` з `--kubelet-insecure-tls`. Без цих метрик `HorizontalPodAutoscaler` повідомляє `cpu: <unknown>/70%` і не може масштабувати навантаження.
 
-### 1. Встановлення `metrics-server`
-
-Встановіть `metrics-server` у неймспейс `kube-system`:
+Якщо реліз уже поставлено вручну, один раз імпортуйте його перед apply. Звичайний apply впаде, бо ім'я Helm уже зайняте:
 
 ```
-helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
-helm repo update
-
-helm upgrade --install metrics-server metrics-server/metrics-server \
-  -n kube-system \
-  --set 'args[0]=--kubelet-insecure-tls'
-
+terraform import 'module.cluster_addons.helm_release.metrics_server' kube-system/metrics-server
 ```
 
-Перевірте, що метрики ресурсів вузлів і подів доступні (займає \~30–60 секунд):
+### 1. Перевірка метрик
+
+Метрики з'являються приблизно за 30–60 секунд після того, як под стане Ready:
 
 ```
 kubectl top nodes
@@ -1111,14 +1107,13 @@ curl -I https://django-app.dvankevich.pp.ua
 
 ## Очищення
 
-Спочатку знищіть `Application` Argo CD і `module.argo_cd` (щоб фіналайзери Argo CD чисто прибрали керовані ресурси), видаліть Helm-реліз `django-app` і `metrics-server`, знищіть `module.monitoring`, `module.rds` і `module.jenkins` (разом із їхніми томами EBS `PersistentVolumeClaim`), і нарешті виконайте `terraform destroy`, щоб прибрати `cluster_addons` (включно з ELB `ingress-nginx`), EKS, ECR і VPC:
+Спочатку знищіть `Application` Argo CD і `module.argo_cd` (щоб фіналайзери Argo CD чисто прибрали керовані ресурси), видаліть Helm-реліз `django-app`, знищіть `module.monitoring`, `module.rds` і `module.jenkins` (разом із їхніми томами EBS `PersistentVolumeClaim`), і нарешті виконайте `terraform destroy`, щоб прибрати `cluster_addons` (включно з `metrics-server` і ELB `ingress-nginx`), EKS, ECR і VPC:
 
 ```
 terraform destroy -target=module.argo_cd
 
 helm uninstall django-app -n wagtail
 kubectl delete pvc django-app-postgres-pvc -n wagtail --ignore-not-found
-helm uninstall metrics-server -n kube-system
 
 terraform destroy -target=module.monitoring
 kubectl delete pvc -n monitoring --all

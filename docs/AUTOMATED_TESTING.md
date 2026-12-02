@@ -22,7 +22,7 @@ Ensure the following command-line utilities are installed and available in your 
 ### 2. Cluster & Application Requirements
 
 * `kubectl` context configured to point to the `eks-cluster-demo` cluster (`aws eks update-kubeconfig --region eu-central-1 --name eks-cluster-demo`).
-* `metrics-server` running in `kube-system` so HPA reports live CPU utilization.
+* `metrics-server` running in `kube-system` (installed by `module.cluster_addons`) so HPA reports live CPU utilization.
 * `ingress-nginx` and `cert-manager` deployed with an active TLS certificate for the target domain.
 
 ## Configuration

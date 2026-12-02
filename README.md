@@ -83,7 +83,7 @@ my-microservice-project/
 │   │           ├── image-updater.yaml # Argo CD ImageUpdater (v1alpha1) CRD template
 │   │           └── repository.yaml    # Argo CD Git repository Secret template
 │   ├── cluster-addons/
-│   │   ├── main.tf                   # Multi-AZ ingress-nginx, ebs-gp3 StorageClass, cert-manager, and ClusterIssuer
+│   │   ├── main.tf                   # Multi-AZ ingress-nginx, metrics-server, ebs-gp3 StorageClass, cert-manager, and ClusterIssuer
 │   │   ├── outputs.tf                # Exports ingress_elb_hostname and cluster_issuer_name
 │   │   ├── variables.tf              # Ingress replica count, ACME email, and ClusterIssuer variables
 │   │   └── versions.tf               # Required Helm and Kubernetes provider version constraints
@@ -222,9 +222,11 @@ Provisions a managed Amazon EKS cluster in `eu-central-1`. Control plane ENIs an
 
 ### `cluster-addons` (`./modules/cluster-addons`)
 
-Provisions cluster-wide ingress, storage class, and TLS certificate management via the Terraform `helm` and `kubernetes` providers:
+Provisions cluster-wide ingress, metrics for HPA, storage class, and TLS certificate management via the Terraform `helm` and `kubernetes` providers:
 
 * **Multi-AZ `ingress-nginx` (`main.tf`)**: Installs `ingress-nginx` with `replicaCount = 2` and `topologySpreadConstraints` keyed on `topology.kubernetes.io/zone` (`maxSkew = 1`, `whenUnsatisfiable = "ScheduleAnyway"`), sharing a single AWS LoadBalancer without single-AZ failure points.
+
+* **`metrics-server` (`main.tf`)**: Installs chart `3.14.0` into `kube-system` with `--kubelet-insecure-tls`. EKS kubelet certificates do not match the node address, and without this argument the server cannot scrape CPU and memory. `HorizontalPodAutoscaler` uses these metrics.
 
 * **Cluster StorageClass (`main.tf`)**: Provisions `kubernetes_storage_class_v1.ebs_gp3` (`ebs.csi.aws.com`, `volume_binding_mode = "WaitForFirstConsumer"`, `allow_volume_expansion = true`, encrypted `gp3` volumes) at the cluster level so persistent volumes for Jenkins, Prometheus, and Grafana remain decoupled from application Helm charts.
 
@@ -501,23 +503,17 @@ Afterward, sign in to the Wagtail admin interface at `https://django-app.dvankev
 
 ## Horizontal Pod Autoscaler (HPA) Configuration
 
-Amazon EKS does not include `metrics-server` by default. Without it, `HorizontalPodAutoscaler` reports `cpu: <unknown>/70%` and cannot scale workloads.
+`module.cluster_addons` installs `metrics-server` chart `3.14.0` into `kube-system` with `--kubelet-insecure-tls`. Without those metrics, `HorizontalPodAutoscaler` reports `cpu: <unknown>/70%` and cannot scale workloads.
 
-### 1. Install `metrics-server`
-
-Install `metrics-server` into the `kube-system` namespace:
+On a cluster where the release was installed by hand, import it once before apply. A plain apply fails because the Helm name is already taken:
 
 ```
-helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
-helm repo update
-
-helm upgrade --install metrics-server metrics-server/metrics-server \
-  -n kube-system \
-  --set 'args[0]=--kubelet-insecure-tls'
-
+terraform import 'module.cluster_addons.helm_release.metrics_server' kube-system/metrics-server
 ```
 
-Verify that node and pod resource metrics are available (takes \~30–60 seconds):
+### 1. Verify metrics
+
+Metrics appear about 30–60 seconds after the pod is Ready:
 
 ```
 kubectl top nodes
@@ -1111,14 +1107,13 @@ curl -I https://django-app.dvankevich.pp.ua
 
 ## Cleanup
 
-Destroy the Argo CD `Application` and `module.argo_cd` first (so Argo CD finalizers clean up managed resources cleanly), remove the `django-app` Helm release and `metrics-server`, destroy `module.monitoring`, `module.rds`, and `module.jenkins` (along with their EBS `PersistentVolumeClaim` volumes), and finally run `terraform destroy` to clean up `cluster_addons` (including the `ingress-nginx` ELB), EKS, ECR, and VPC:
+Destroy the Argo CD `Application` and `module.argo_cd` first (so Argo CD finalizers clean up managed resources cleanly), remove the `django-app` Helm release, destroy `module.monitoring`, `module.rds`, and `module.jenkins` (along with their EBS `PersistentVolumeClaim` volumes), and finally run `terraform destroy` to clean up `cluster_addons` (including `metrics-server` and the `ingress-nginx` ELB), EKS, ECR, and VPC:
 
 ```
 terraform destroy -target=module.argo_cd
 
 helm uninstall django-app -n wagtail
 kubectl delete pvc django-app-postgres-pvc -n wagtail --ignore-not-found
-helm uninstall metrics-server -n kube-system
 
 terraform destroy -target=module.monitoring
 kubectl delete pvc -n monitoring --all

@@ -56,6 +56,22 @@ resource "kubernetes_storage_class_v1" "ebs_gp3" {
 }
 
 
+# Метрики CPU/пам'яті для HPA. EKS не ставить metrics-server сам.
+# --kubelet-insecure-tls потрібен: сертифікат kubelet не збігається з адресою вузла.
+resource "helm_release" "metrics_server" {
+  name       = "metrics-server"
+  namespace  = "kube-system"
+  repository = "https://kubernetes-sigs.github.io/metrics-server/"
+  chart      = "metrics-server"
+  version    = "3.14.0"
+  timeout    = 600
+
+  set {
+    name  = "args[0]"
+    value = "--kubelet-insecure-tls"
+  }
+}
+
 # 2. Cert-Manager із встановленням CRD
 resource "helm_release" "cert_manager" {
   name             = "cert-manager"

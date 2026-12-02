@@ -22,7 +22,7 @@
 ### 2. Вимоги до кластера та застосунку
 
 * Контекст `kubectl` налаштований на кластер `eks-cluster-demo` (`aws eks update-kubeconfig --region eu-central-1 --name eks-cluster-demo`).
-* `metrics-server` працює в `kube-system`, щоб HPA показував живе використання CPU.
+* `metrics-server` працює в `kube-system` (його ставить `module.cluster_addons`), щоб HPA показував живе використання CPU.
 * Розгорнуті `ingress-nginx` і `cert-manager` з чинним TLS-сертифікатом для цільового домену.
 
 ## Конфігурація
