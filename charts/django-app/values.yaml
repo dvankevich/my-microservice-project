@@ -89,7 +89,8 @@ env:
   CSRF_TRUSTED_ORIGINS: "https://django-app.dvankevich.pp.ua"
   POSTGRES_DB: "wagtail"
   POSTGRES_USER: "wagtail_user"
-  POSTGRES_HOST: "wagtail-db.cxkcuswm8ozq.eu-central-1.rds.amazonaws.com"
+  # Хост не зберігаємо в git. Argo CD підставляє terraform output rds_endpoint.
+  POSTGRES_HOST: ""
   POSTGRES_PORT: "5432"
   AWS_STORAGE_BUCKET_NAME: "{{ .Values.media.bucket }}"
   AWS_S3_REGION_NAME: "{{ .Values.media.region }}"

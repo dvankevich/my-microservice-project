@@ -22,12 +22,10 @@ resource "aws_security_group" "rds" {
     cidr_blocks = var.allowed_cidr_blocks
   }
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  # Порожній список знімає allow-all egress. Прибрати блок недостатньо:
+  # аргумент у режимі attributes-as-blocks, і відсутність блоків означає «не чіпати».
+  # Група stateful, тож відповіді на вхідний db_port дозволені. Інстанс сам нікуди не підключається.
+  egress = []
 
   tags = merge(var.tags, {
     Name = "${var.name}-sg"

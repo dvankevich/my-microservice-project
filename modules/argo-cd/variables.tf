@@ -28,6 +28,11 @@ variable "argocd_host" {
   default     = "argocd.dvankevich.pp.ua"
 }
 
+variable "rds_endpoint" {
+  description = "Хост PostgreSQL з output rds_endpoint. Argo CD підставляє його в env.POSTGRES_HOST."
+  type        = string
+}
+
 variable "ecr_repository_url" {
   description = "Повний URL репозиторію Amazon ECR"
   type        = string

@@ -267,6 +267,7 @@ resource "helm_release" "argo_apps" {
   values = [
     templatefile("${path.module}/charts/values.yaml", {
       ecr_repository_url = var.ecr_repository_url
+      rds_endpoint       = var.rds_endpoint
     })
   ]
 

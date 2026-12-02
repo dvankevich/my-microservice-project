@@ -96,6 +96,7 @@ module "argo_cd" {
   namespace          = "argocd"
   argocd_host        = "argocd.dvankevich.pp.ua"
   ecr_repository_url = module.ecr.repository_url
+  rds_endpoint       = module.rds.db_endpoint
 
   depends_on = [
     module.eks,

@@ -143,7 +143,7 @@ my-microservice-project/
 └── charts/
     └── django-app/
         ├── Chart.yaml
-        ├── values.yaml               # Продакшн-конфігурація застосунку (DEBUG=False, хост RDS, Service, Ingress, HPA)
+        ├── values.yaml               # Продакшн-конфігурація застосунку (DEBUG=False, порожній POSTGRES_HOST, Service, Ingress, HPA)
         ├── values-dev.yaml           # Перевизначення середовища dev (DEBUG=True, ClusterIP, 1 репліка, БД wagtail_dev)
         ├── values-staging.yaml       # Перевизначення середовища staging (DEBUG=False, ClusterIP, 1 репліка, БД wagtail_staging)
         ├── secrets.yaml.example      # Шаблон чутливих облікових даних (комітиться в Git)
@@ -266,7 +266,7 @@ my-microservice-project/
 
 * **Чарт декларативних Applications і ImageUpdaters (`argo_cd.tf` і `charts/`)**: розгортає локальний Helm-реліз `argo-apps`, який створює:
 
-  * Три ресурси `Application`, що стежать за `charts/django-app` на `main`, з автоматичними `prune: true`, `selfHeal: true` і `createSecrets=false`. `django-app` розгортає `values.yaml` у `wagtail` (2 репліки, HPA, LoadBalancer). `django-app-dev` і `django-app-staging` додають `values-dev.yaml` / `values-staging.yaml` і розгортають одну репліку без HPA, як `ClusterIP`, у `wagtail-dev` і `wagtail-staging`.
+  * Три ресурси `Application`, що стежать за `charts/django-app` на `main`, з автоматичними `prune: true`, `selfHeal: true` і `createSecrets=false`. Кожен Application задає `env.POSTGRES_HOST` з `module.rds.db_endpoint` (`terraform output rds_endpoint`). Хост не зберігається в `charts/django-app/values.yaml`. `django-app` розгортає `values.yaml` у `wagtail` (2 репліки, HPA, LoadBalancer). `django-app-dev` і `django-app-staging` додають `values-dev.yaml` / `values-staging.yaml` і розгортають одну репліку без HPA, як `ClusterIP`, у `wagtail-dev` і `wagtail-staging`.
 
   * Три ресурси `ImageUpdater` (`argocd-image-updater.argoproj.io/v1alpha1`) з `newest-build` і `writeBackConfig.method: argocd`. `django-app-updater` приймає лише числові теги (`regexp:^[0-9]+$`). `django-app-dev-updater` приймає `regexp:^dev-[0-9]+$`. `django-app-staging-updater` приймає `regexp:^staging-[0-9]+$`. Кожен `namePattern` — точне ім'я застосунку, тож тег dev не може зрушити продакшн.
 
@@ -292,7 +292,7 @@ my-microservice-project/
 
   * `use_aurora = true`: створює `aws_rds_cluster`, первинний інстанс `writer` (`aws_rds_cluster_instance`), необов'язкові репліки `read-only` (`aurora_replica_count`) і `aws_rds_cluster_parameter_group`.
 
-* **Спільна мережа та ізоляція безпеки (`shared.tf`)**: автоматично створює `aws_db_subnet_group` (вибирає приватні підмережі, коли `publicly_accessible = false`, або публічні підмережі, коли `true`) і `aws_security_group`, що обмежує вхід на порт бази до `allowed_cidr_blocks` (за замовчуванням CIDR VPC `10.0.0.0/16`).
+* **Спільна мережа та ізоляція безпеки (`shared.tf`)**: автоматично створює `aws_db_subnet_group` (вибирає приватні підмережі, коли `publicly_accessible = false`, або публічні підмережі, коли `true`) і `aws_security_group`, що обмежує вхід на порт бази до `allowed_cidr_blocks` (за замовчуванням CIDR VPC `10.0.0.0/16`). `egress = []` знімає типовий allow-all egress. Група stateful, тож відповіді на дозволені вхідні з'єднання проходять, а інстанс сам нікуди не підключається.
 
 * **Динамічне налаштування рушія**: застосовує власні параметри бази (`max_connections`, `log_statement`, `work_mem` тощо) через блок `dynamic "parameter"` і експортує уніфіковані виходи `db_endpoint`, `db_reader_endpoint` і `db_port` незалежно від режиму рушія під ним.
 
@@ -459,9 +459,12 @@ helm upgrade --install django-app ./charts/django-app \
   -n wagtail \
   --create-namespace \
   -f ./charts/django-app/values.yaml \
-  -f ./charts/django-app/secrets.yaml
+  -f ./charts/django-app/secrets.yaml \
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
 
 ```
+
+`env.POSTGRES_HOST` у git порожній. Без `--set` поди не мають хоста бази. Argo CD підставляє те саме значення з `terraform output rds_endpoint`, тож синхронізація GitOps цей прапор не потребує.
 
 *(Щоб розгорнути без створення окремого ELB застосунку і спрямувати трафік лише через `ingress-nginx`, перевизначте перемикач через `--set service.type=ClusterIP`. Якщо вручну оновлюєте наявне розгортання після push нового образу з тегом `:latest`, виконайте `kubectl rollout restart deployment/django-app-django -n wagtail`.)*
 
@@ -550,7 +553,8 @@ autoscaling:
 helm upgrade --install django-app ./charts/django-app \
   -n wagtail \
   -f ./charts/django-app/values.yaml \
-  -f ./charts/django-app/secrets.yaml
+  -f ./charts/django-app/secrets.yaml \
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
 
 kubectl get hpa,pods -n wagtail
 
@@ -692,7 +696,7 @@ module "rds" {
 | `subnet_public_ids` | `list(string)` | *(обов'язково)* | Список ID публічних підмереж, які використовує `aws_db_subnet_group`, коли `publicly_accessible = true`. |
 | `publicly_accessible` | `bool` | `false` | Керує виділенням публічної IP-адреси та вибором підмереж (`false` ізолює базу в приватних підмережах; `true` розміщує її в публічних підмережах). |
 | `db_port` | `number` | `5432` | TCP-порт, відкритий у Security Group і призначений базі даних (`5432` для PostgreSQL, `3306` для MySQL/MariaDB). |
-| `allowed_cidr_blocks` | `list(string)` | `["10.0.0.0/16"]` | Діапазони CIDR, яким дозволено підключатися до `db_port` у Security Group бази даних. |
+| `allowed_cidr_blocks` | `list(string)` | `["10.0.0.0/16"]` | Діапазони CIDR, яким дозволено підключатися до `db_port`. Egress заданий як `egress = []`: група не дозволяє базі відкривати власні з'єднання. |
 | `parameters` | `map(string)` | `max_connections="100"`, `log_statement="ddl"`, `work_mem="8192"` | Карта ключ-значення власних параметрів рушія, що застосовуються до групи параметрів БД або кластера (`pending-reboot`). |
 | `tags` | `map(string)` | `{}` | Карта тегів ресурсів AWS, що застосовуються до всіх ресурсів, створених модулем. |
 
@@ -773,8 +777,7 @@ module "rds" {
    
    ```
 
-3. **Направте `charts/django-app/values.yaml` на ендпоінт RDS:**
-   Задайте `postgres.enabled: false` (щоб звільнити RAM вузлів і слоти подів на EKS) і оновіть `env.POSTGRES_HOST` (`<rds_endpoint>`) та `env.POSTGRES_USER` (`"wagtail_user"`). Переконайтеся, що `django-app-secret` у неймспейсі `wagtail` містить відповідний `POSTGRES_PASSWORD`:
+3. **Не зберігайте хост у git.** `postgres.enabled` уже `false`. `env.POSTGRES_HOST` у `charts/django-app/values.yaml` лишається порожнім. `module.argo_cd` задає Helm-параметр `env.POSTGRES_HOST` для `django-app`, `django-app-dev` і `django-app-staging` з `module.rds.db_endpoint`. Повний `terraform apply` оновлює ці Applications. `env.POSTGRES_USER` лишається `"wagtail_user"`. Переконайтеся, що `django-app-secret` у `wagtail` містить відповідний `POSTGRES_PASSWORD` (і той самий секрет у `wagtail-dev` та `wagtail-staging`):
 
    ```
    helm template django-app ./charts/django-app \
@@ -784,7 +787,7 @@ module "rds" {
    
    ```
 
-4. **Закомітьте і запуште `values.yaml` у `main`:** Argo CD автоматично оновлює `ConfigMap` (`django-app-config`) і викочує поди Django, підключені до Amazon RDS.
+4. **Дозвольте Argo CD записати хост.** Не комітьте хост RDS у `values.yaml`. Після apply Argo CD кладе `POSTGRES_HOST` з `terraform output -raw rds_endpoint` у ConfigMap кожного середовища. Пряме встановлення Helm поза Argo CD має передати цей output через `--set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)`.
 
 ## Розгортання CI/CD-сервера Jenkins і DevSecOps-пайплайну Kaniko
 

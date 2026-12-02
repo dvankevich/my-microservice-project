@@ -143,7 +143,7 @@ my-microservice-project/
 └── charts/
     └── django-app/
         ├── Chart.yaml
-        ├── values.yaml               # Production application configuration (DEBUG=False, RDS host, Service, Ingress, HPA)
+        ├── values.yaml               # Production application configuration (DEBUG=False, empty POSTGRES_HOST, Service, Ingress, HPA)
         ├── values-dev.yaml           # Dev environment overrides (DEBUG=True, ClusterIP, 1 replica, wagtail_dev DB)
         ├── values-staging.yaml       # Staging environment overrides (DEBUG=False, ClusterIP, 1 replica, wagtail_staging DB)
         ├── secrets.yaml.example      # Template for sensitive credentials (committed to Git)
@@ -266,7 +266,7 @@ Deploys Argo CD and **Argo CD Image Updater** into the `argocd` namespace as the
 
 * **Declarative Applications & ImageUpdaters Chart (`argo_cd.tf` & `charts/`)**: Deploys a local `argo-apps` Helm release that provisions:
 
-  * Three `Application` resources watching `charts/django-app` on `main`, with automated `prune: true`, `selfHeal: true`, and `createSecrets=false`. `django-app` deploys `values.yaml` into `wagtail` (2 replicas, HPA, LoadBalancer). `django-app-dev` and `django-app-staging` add `values-dev.yaml` / `values-staging.yaml` and deploy one replica without HPA, as `ClusterIP`, into `wagtail-dev` and `wagtail-staging`.
+  * Three `Application` resources watching `charts/django-app` on `main`, with automated `prune: true`, `selfHeal: true`, and `createSecrets=false`. Each Application sets `env.POSTGRES_HOST` from `module.rds.db_endpoint` (`terraform output rds_endpoint`). The hostname is not stored in `charts/django-app/values.yaml`. `django-app` deploys `values.yaml` into `wagtail` (2 replicas, HPA, LoadBalancer). `django-app-dev` and `django-app-staging` add `values-dev.yaml` / `values-staging.yaml` and deploy one replica without HPA, as `ClusterIP`, into `wagtail-dev` and `wagtail-staging`.
 
   * Three `ImageUpdater` resources (`argocd-image-updater.argoproj.io/v1alpha1`) with `newest-build` and `writeBackConfig.method: argocd`. `django-app-updater` accepts only numeric tags (`regexp:^[0-9]+$`). `django-app-dev-updater` accepts `regexp:^dev-[0-9]+$`. `django-app-staging-updater` accepts `regexp:^staging-[0-9]+$`. Each `namePattern` is an exact application name, so a dev tag cannot move production.
 
@@ -292,7 +292,7 @@ Provisions a reusable managed relational database layer in AWS capable of deploy
 
   * `use_aurora = true`: Provisions an `aws_rds_cluster`, a primary `writer` instance (`aws_rds_cluster_instance`), optional `read-only` replicas (`aurora_replica_count`), and an `aws_rds_cluster_parameter_group`.
 
-* **Shared Network & Security Isolation (`shared.tf`)**: Automatically creates an `aws_db_subnet_group` (selecting private subnets when `publicly_accessible = false` or public subnets when `true`) and an `aws_security_group` restricting database port ingress to `allowed_cidr_blocks` (defaulting to the VPC CIDR `10.0.0.0/16`).
+* **Shared Network & Security Isolation (`shared.tf`)**: Automatically creates an `aws_db_subnet_group` (selecting private subnets when `publicly_accessible = false` or public subnets when `true`) and an `aws_security_group` restricting database port ingress to `allowed_cidr_blocks` (defaulting to the VPC CIDR `10.0.0.0/16`). `egress = []` removes the default allow-all egress. The group is stateful, so replies to allowed inbound connections still pass, and the instance opens no connections of its own.
 
 * **Dynamic Engine Tuning**: Applies custom database parameters (`max_connections`, `log_statement`, `work_mem`, etc.) via a `dynamic "parameter"` block and exports unified `db_endpoint`, `db_reader_endpoint`, and `db_port` outputs regardless of the underlying engine mode.
 
@@ -459,9 +459,12 @@ helm upgrade --install django-app ./charts/django-app \
   -n wagtail \
   --create-namespace \
   -f ./charts/django-app/values.yaml \
-  -f ./charts/django-app/secrets.yaml
+  -f ./charts/django-app/secrets.yaml \
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
 
 ```
+
+`env.POSTGRES_HOST` is empty in git. Without `--set`, the pods have no database host. Argo CD sets the same value from `terraform output rds_endpoint`, so a GitOps sync does not need this flag.
 
 *(To deploy without creating a separate application ELB and route traffic solely through `ingress-nginx`, override the switch with `--set service.type=ClusterIP`. If updating an existing deployment manually after pushing a new image with the `:latest` tag, run `kubectl rollout restart deployment/django-app-django -n wagtail`.)*
 
@@ -550,7 +553,8 @@ Apply the configuration and verify that HPA reads live CPU utilization (`cpu: 1%
 helm upgrade --install django-app ./charts/django-app \
   -n wagtail \
   -f ./charts/django-app/values.yaml \
-  -f ./charts/django-app/secrets.yaml
+  -f ./charts/django-app/secrets.yaml \
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
 
 kubectl get hpa,pods -n wagtail
 
@@ -692,7 +696,7 @@ module "rds" {
 | `subnet_public_ids` | `list(string)` | *(required)* | List of public subnet IDs used by `aws_db_subnet_group` when `publicly_accessible = true`. | 
 | `publicly_accessible` | `bool` | `false` | Controls public IP allocation and subnet selection (`false` isolates the database in private subnets; `true` places it in public subnets). | 
 | `db_port` | `number` | `5432` | TCP port opened in the Security Group and assigned to the database (`5432` for PostgreSQL, `3306` for MySQL/MariaDB). | 
-| `allowed_cidr_blocks` | `list(string)` | `["10.0.0.0/16"]` | CIDR ranges permitted to connect to `db_port` in the database Security Group. | 
+| `allowed_cidr_blocks` | `list(string)` | `["10.0.0.0/16"]` | CIDR ranges permitted to connect to `db_port`. Egress is `egress = []`: the group does not let the database open its own connections. | 
 | `parameters` | `map(string)` | `max_connections="100"`, `log_statement="ddl"`, `work_mem="8192"` | Key-value map of custom engine parameters applied to the DB or Cluster Parameter Group (`pending-reboot`). | 
 | `tags` | `map(string)` | `{}` | Map of AWS resource tags applied to all resources created by the module. | 
 
@@ -773,8 +777,7 @@ All database architecture settings are controlled via `module "rds"` in `main.tf
    
    ```
 
-3. **Point `charts/django-app/values.yaml` to the RDS endpoint:**
-   Set `postgres.enabled: false` (to free node RAM and pod slots on EKS) and update `env.POSTGRES_HOST` (`<rds_endpoint>`) and `env.POSTGRES_USER` (`"wagtail_user"`). Ensure `django-app-secret` in the `wagtail` namespace holds the matching `POSTGRES_PASSWORD`:
+3. **Leave the hostname out of git.** `postgres.enabled` is already `false`. `env.POSTGRES_HOST` in `charts/django-app/values.yaml` stays empty. `module.argo_cd` sets the Helm parameter `env.POSTGRES_HOST` on `django-app`, `django-app-dev`, and `django-app-staging` from `module.rds.db_endpoint`. A full `terraform apply` updates those Applications. `env.POSTGRES_USER` stays `"wagtail_user"`. Ensure `django-app-secret` in `wagtail` holds the matching `POSTGRES_PASSWORD` (and the same secret in `wagtail-dev` and `wagtail-staging`):
 
    ```
    helm template django-app ./charts/django-app \
@@ -784,7 +787,7 @@ All database architecture settings are controlled via `module "rds"` in `main.tf
    
    ```
 
-4. **Commit and push `values.yaml` to `main`:** Argo CD automatically updates `ConfigMap` (`django-app-config`) and rolls out the Django pods connected to Amazon RDS.
+4. **Let Argo CD write the host.** Do not commit an RDS hostname into `values.yaml`. After apply, Argo CD puts `POSTGRES_HOST` from `terraform output -raw rds_endpoint` into each environment ConfigMap. A direct Helm install outside Argo CD must pass that output with `--set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)`.
 
 ## Deploy Jenkins CI/CD Server & DevSecOps Kaniko Pipeline
 

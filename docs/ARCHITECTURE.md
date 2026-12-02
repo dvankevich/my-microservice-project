@@ -93,7 +93,7 @@ flowchart TB
                 EBS_Prom[("AWS EBS Volume (gp3, 5Gi)<br/>PVC: prometheus-server")]
 
                 subgraph RDSGroup ["Managed Database Layer (module.rds)"]
-                    RDSSG["Security Group (wagtail-db-sg)<br/>Inbound: TCP 5432 from 10.0.0.0/16"]
+                    RDSSG["Security Group (wagtail-db-sg)<br/>Inbound: TCP 5432 from 10.0.0.0/16<br/>Egress: none"]
                     RDS["Amazon RDS: wagtail-db<br/>PostgreSQL 16 (db.t3.micro, 20GiB)<br/>DB Subnet Group + Parameter Group<br/>(Switchable to Aurora via use_aurora)"]
                 end
             end
@@ -183,7 +183,7 @@ flowchart TB
 ### 2. Network Isolation (VPC `10.0.0.0/16`)
 
 * **Public Subnets (`10.0.1.0/24`, `10.0.2.0/24`, `10.0.3.0/24`):** Host the internet-facing AWS LoadBalancers and the shared NAT Gateway across three Availability Zones (`eu-central-1a`, `1b`, `1c`). Kubernetes selects them for Service type `LoadBalancer` through the tag `kubernetes.io/role/elb=1`.
-* **Private Subnets (`10.0.4.0/24`, `10.0.5.0/24`, `10.0.6.0/24`):** Host the EKS control plane ENIs and both node groups. Outbound traffic uses the shared NAT Gateway. Node group `general` (`t3.small`, min 3 / max 9, label `role=general`) runs platform and non-prod workloads. Node group `prod` (`t3.small`, min 2 / max 4, label `role=production`, taint `dedicated=production:NoSchedule`) runs production Django pods. DaemonSets that tolerate every taint still run on `prod`. The same subnets isolate Amazon RDS PostgreSQL 16 (`publicly_accessible = false`). Inbound TCP on port `5432` is limited to the VPC CIDR (`10.0.0.0/16`) by `wagtail-db-sg`.
+* **Private Subnets (`10.0.4.0/24`, `10.0.5.0/24`, `10.0.6.0/24`):** Host the EKS control plane ENIs and both node groups. Outbound traffic uses the shared NAT Gateway. Node group `general` (`t3.small`, min 3 / max 9, label `role=general`) runs platform and non-prod workloads. Node group `prod` (`t3.small`, min 2 / max 4, label `role=production`, taint `dedicated=production:NoSchedule`) runs production Django pods. DaemonSets that tolerate every taint still run on `prod`. The same subnets isolate Amazon RDS PostgreSQL 16 (`publicly_accessible = false`). Inbound TCP on port `5432` is limited to the VPC CIDR (`10.0.0.0/16`) by `wagtail-db-sg`. That group has no egress rules (`egress = []`). Return traffic for allowed inbound connections still passes because the group is stateful. `module.argo_cd` injects the writer address from `terraform output rds_endpoint` as `env.POSTGRES_HOST`. The hostname is not stored in `charts/django-app/values.yaml`.
 
 ### 3. Traffic Routing, High Availability & TLS
 

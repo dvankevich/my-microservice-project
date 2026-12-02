@@ -11,6 +11,8 @@ applications:
         parameters:
           - name: createSecrets
             value: "false"
+          - name: env.POSTGRES_HOST
+            value: "${rds_endpoint}"
     destination:
       server: https://kubernetes.default.svc
       namespace: wagtail
@@ -33,6 +35,8 @@ applications:
         parameters:
           - name: createSecrets
             value: "false"
+          - name: env.POSTGRES_HOST
+            value: "${rds_endpoint}"
     destination:
       server: https://kubernetes.default.svc
       namespace: wagtail-dev
@@ -55,6 +59,8 @@ applications:
         parameters:
           - name: createSecrets
             value: "false"
+          - name: env.POSTGRES_HOST
+            value: "${rds_endpoint}"
     destination:
       server: https://kubernetes.default.svc
       namespace: wagtail-staging
