@@ -4,7 +4,8 @@ service:
   type: ClusterIP
 
 ingress:
-  host: django-app-staging.dvankevich.pp.ua
+  # Хост задає Argo CD з terraform output app_hosts.django_staging.
+  host: ""
   tls:
     secretName: django-app-staging-tls
 
@@ -23,6 +24,6 @@ media:
 
 env:
   DEBUG: "False"
-  ALLOWED_HOSTS: "django-app-staging.dvankevich.pp.ua"
-  CSRF_TRUSTED_ORIGINS: "https://django-app-staging.dvankevich.pp.ua"
+  ALLOWED_HOSTS: ""
+  CSRF_TRUSTED_ORIGINS: ""
   POSTGRES_DB: wagtail_staging

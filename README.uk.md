@@ -232,7 +232,7 @@ my-microservice-project/
 
 * **`cert-manager` і `ClusterIssuer` (`main.tf`)**: встановлює `cert-manager` (`crds.enabled = true`) і створює продакшн `ClusterIssuer` Let's Encrypt (`letsencrypt-prod`) з валідацією виклику HTTP-01 через клас ingress `nginx`.
 
-* **Вихід hostname ELB (`outputs.tf`)**: експортує `ingress_elb_hostname`, щоб DNS-записи `CNAME` для `django-app`, `django-app-dev`, `django-app-staging`, `jenkins`, `argocd` і `grafana` на `dvankevich.pp.ua` можна було взяти безпосередньо з виходів Terraform.
+* **Вихід hostname ELB (`outputs.tf`)**: експортує `ingress_elb_hostname`. Публічні імена збираються з `var.domain` (default `dvankevich.pp.ua`) і `var.host_prefixes`, а `terraform output app_hosts` виводить їх списком. Запис `CNAME` для кожного імені, крім `prometheus` (його Ingress вимкнений), вказує на цей hostname ELB. `terraform output -raw acme_email` — адреса Let's Encrypt (`admin@<domain>`).
 
 ### `jenkins` (`./modules/jenkins`)
 
@@ -246,7 +246,7 @@ my-microservice-project/
 
 * **Декларативний JCasC і seed job (`values.yaml` і `secrets.yaml`)**:
 
-  * Динамічно підставляє `module.ecr.repository_url` через `templatefile` як глобальну змінну середовища Jenkins (`ECR_REPO_URL`).
+  * Динамічно підставляє `module.ecr.repository_url` через `templatefile` як глобальну змінну середовища Jenkins (`ECR_REPO_URL`). Той самий блок задає `APP_DOMAIN` з `var.domain`. Стадія DAST у `Django/Jenkinsfile` збирає з неї `https://django-app-dev.$APP_DOMAIN` і `https://django-app-staging.$APP_DOMAIN`.
 
   * Завантажує пароль адміністратора Jenkins і Fine-grained Personal Access Token GitHub (`github-token`) із файлу `modules/jenkins/secrets.yaml`, який у gitignore.
 
@@ -266,7 +266,7 @@ my-microservice-project/
 
 * **Чарт декларативних Applications і ImageUpdaters (`argo_cd.tf` і `charts/`)**: розгортає локальний Helm-реліз `argo-apps`, який створює:
 
-  * Три ресурси `Application`, що стежать за `charts/django-app` на `main`, з автоматичними `prune: true`, `selfHeal: true` і `createSecrets=false`. Кожен Application задає `env.POSTGRES_HOST` з `module.rds.db_endpoint` (`terraform output rds_endpoint`). Хост не зберігається в `charts/django-app/values.yaml`. `django-app` розгортає `values.yaml` у `wagtail` (2 репліки, HPA, LoadBalancer). `django-app-dev` і `django-app-staging` додають `values-dev.yaml` / `values-staging.yaml` і розгортають одну репліку без HPA, як `ClusterIP`, у `wagtail-dev` і `wagtail-staging`.
+  * Три ресурси `Application`, що стежать за `charts/django-app` на `main`, з автоматичними `prune: true`, `selfHeal: true` і `createSecrets=false`. Кожен Application задає `env.POSTGRES_HOST` з `module.rds.db_endpoint` (`terraform output rds_endpoint`) і задає `ingress.host`, `env.ALLOWED_HOSTS` та `env.CSRF_TRUSTED_ORIGINS` з `terraform output app_hosts`. Ці поля в `charts/django-app` лишаються порожніми. `django-app` розгортає `values.yaml` у `wagtail` (2 репліки, HPA, LoadBalancer). `django-app-dev` і `django-app-staging` додають `values-dev.yaml` / `values-staging.yaml` і розгортають одну репліку без HPA, як `ClusterIP`, у `wagtail-dev` і `wagtail-staging`.
 
   * Три ресурси `ImageUpdater` (`argocd-image-updater.argoproj.io/v1alpha1`) з `newest-build` і `writeBackConfig.method: argocd`. `django-app-updater` приймає лише числові теги (`regexp:^[0-9]+$`). `django-app-dev-updater` приймає `regexp:^dev-[0-9]+$`. `django-app-staging-updater` приймає `regexp:^staging-[0-9]+$`. Кожен `namePattern` — точне ім'я застосунку, тож тег dev не може зрушити продакшн.
 
@@ -415,6 +415,8 @@ terraform output -raw ingress_elb_hostname
 
 ```
 
+Публічні імена — це `terraform output app_hosts`, зібрані з `var.domain` і `var.host_prefixes`. Створіть `CNAME` для кожного імені, крім `prometheus`, на `ingress_elb_hostname`. Кроки нижче використовують default `django-app.dvankevich.pp.ua`.
+
 Налаштуйте DNS для домену застосунку (`django-app.dvankevich.pp.ua`):
 
 * **Рекомендовано (запис `CNAME`):** направте `django-app` на `ingress_elb_hostname` (`<id>.eu-central-1.elb.amazonaws.com`).
@@ -460,11 +462,14 @@ helm upgrade --install django-app ./charts/django-app \
   --create-namespace \
   -f ./charts/django-app/values.yaml \
   -f ./charts/django-app/secrets.yaml \
-  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint) \
+  --set ingress.host=django-app.$(terraform output -raw domain) \
+  --set env.ALLOWED_HOSTS=django-app.$(terraform output -raw domain) \
+  --set env.CSRF_TRUSTED_ORIGINS=https://django-app.$(terraform output -raw domain)
 
 ```
 
-`env.POSTGRES_HOST` у git порожній. Без `--set` поди не мають хоста бази. Argo CD підставляє те саме значення з `terraform output rds_endpoint`, тож синхронізація GitOps цей прапор не потребує.
+`env.POSTGRES_HOST`, `ingress.host`, `ALLOWED_HOSTS` і `CSRF_TRUSTED_ORIGINS` у git порожні. Без цих прапорів поди не мають хоста бази і публічного імені. Argo CD підставляє їх з `terraform output rds_endpoint` і `terraform output app_hosts`, тож синхронізація GitOps ці прапори не потребує. Префікс `django-app` — це `host_prefixes.django`.
 
 *(Щоб розгорнути без створення окремого ELB застосунку і спрямувати трафік лише через `ingress-nginx`, перевизначте перемикач через `--set service.type=ClusterIP`. Якщо вручну оновлюєте наявне розгортання після push нового образу з тегом `:latest`, виконайте `kubectl rollout restart deployment/django-app-django -n wagtail`.)*
 
@@ -554,7 +559,10 @@ helm upgrade --install django-app ./charts/django-app \
   -n wagtail \
   -f ./charts/django-app/values.yaml \
   -f ./charts/django-app/secrets.yaml \
-  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint) \
+  --set ingress.host=django-app.$(terraform output -raw domain) \
+  --set env.ALLOWED_HOSTS=django-app.$(terraform output -raw domain) \
+  --set env.CSRF_TRUSTED_ORIGINS=https://django-app.$(terraform output -raw domain)
 
 kubectl get hpa,pods -n wagtail
 
@@ -777,7 +785,7 @@ module "rds" {
    
    ```
 
-3. **Не зберігайте хост у git.** `postgres.enabled` уже `false`. `env.POSTGRES_HOST` у `charts/django-app/values.yaml` лишається порожнім. `module.argo_cd` задає Helm-параметр `env.POSTGRES_HOST` для `django-app`, `django-app-dev` і `django-app-staging` з `module.rds.db_endpoint`. Повний `terraform apply` оновлює ці Applications. `env.POSTGRES_USER` лишається `"wagtail_user"`. Переконайтеся, що `django-app-secret` у `wagtail` містить відповідний `POSTGRES_PASSWORD` (і той самий секрет у `wagtail-dev` та `wagtail-staging`):
+3. **Не зберігайте хост бази і публічні імена в git.** `postgres.enabled` уже `false`. `env.POSTGRES_HOST`, `ingress.host`, `ALLOWED_HOSTS` і `CSRF_TRUSTED_ORIGINS` у `charts/django-app` лишаються порожніми. `module.argo_cd` задає `env.POSTGRES_HOST` з `module.rds.db_endpoint`, а три поля імені — з `terraform output app_hosts` для `django-app`, `django-app-dev` і `django-app-staging`. Повний `terraform apply` оновлює ці Applications. `env.POSTGRES_USER` лишається `"wagtail_user"`. Переконайтеся, що `django-app-secret` у `wagtail` містить відповідний `POSTGRES_PASSWORD` (і той самий секрет у `wagtail-dev` та `wagtail-staging`):
 
    ```
    helm template django-app ./charts/django-app \
@@ -787,7 +795,7 @@ module "rds" {
    
    ```
 
-4. **Дозвольте Argo CD записати хост.** Не комітьте хост RDS у `values.yaml`. Після apply Argo CD кладе `POSTGRES_HOST` з `terraform output -raw rds_endpoint` у ConfigMap кожного середовища. Пряме встановлення Helm поза Argo CD має передати цей output через `--set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)`.
+4. **Дозвольте Argo CD записати хост і публічні імена.** Не комітьте хост RDS чи ім'я сайту в чарт. Після apply Argo CD кладе `POSTGRES_HOST` з `terraform output -raw rds_endpoint` і імена з `terraform output app_hosts` у кожне середовище. Пряме встановлення Helm поза Argo CD має передати `--set env.POSTGRES_HOST`, `--set ingress.host`, `--set env.ALLOWED_HOSTS` і `--set env.CSRF_TRUSTED_ORIGINS`.
 
 ## Розгортання CI/CD-сервера Jenkins і DevSecOps-пайплайну Kaniko
 

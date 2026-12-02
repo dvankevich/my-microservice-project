@@ -32,7 +32,7 @@ controller:
     tls:
       - secretName: "jenkins-tls"
         hosts:
-          - "jenkins.dvankevich.pp.ua"
+          - "${jenkins_host}"
 
   JCasC:
     configScripts:
@@ -48,6 +48,8 @@ controller:
                 env:
                   - key: "ECR_REPO_URL"
                     value: "${ecr_repository_url}"
+                  - key: "APP_DOMAIN"
+                    value: "${app_domain}"
 
       seed-job: |
         jobs:

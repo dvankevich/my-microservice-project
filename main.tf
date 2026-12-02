@@ -57,11 +57,24 @@ provider "helm" {
   }
 }
 
+locals {
+  hosts = {
+    django         = "${var.host_prefixes.django}.${var.domain}"
+    django_dev     = "${var.host_prefixes.django_dev}.${var.domain}"
+    django_staging = "${var.host_prefixes.django_staging}.${var.domain}"
+    jenkins        = "${var.host_prefixes.jenkins}.${var.domain}"
+    argocd         = "${var.host_prefixes.argocd}.${var.domain}"
+    grafana        = "${var.host_prefixes.grafana}.${var.domain}"
+    prometheus     = "${var.host_prefixes.prometheus}.${var.domain}"
+  }
+  acme_email = "${var.acme_account}@${var.domain}"
+}
+
 # Підключаємо кластерні аддони (Multi-AZ ingress-nginx + cert-manager + ClusterIssuer)
 module "cluster_addons" {
   source                = "./modules/cluster-addons"
   ingress_replica_count = 2
-  acme_email            = "admin@dvankevich.pp.ua"
+  acme_email            = local.acme_email
   cluster_issuer_name   = "letsencrypt-prod"
 
   cluster_name      = module.eks.eks_cluster_name
@@ -79,7 +92,8 @@ module "jenkins" {
   oidc_provider_url  = module.eks.oidc_provider_url
   ecr_repository_url = module.ecr.repository_url
   storage_class_name = "ebs-gp3"
-  jenkins_host       = "jenkins.dvankevich.pp.ua"
+  jenkins_host       = local.hosts.jenkins
+  app_domain         = var.domain
 
   depends_on = [
     module.eks,
@@ -94,9 +108,12 @@ module "argo_cd" {
   oidc_provider_arn  = module.eks.oidc_provider_arn
   oidc_provider_url  = module.eks.oidc_provider_url
   namespace          = "argocd"
-  argocd_host        = "argocd.dvankevich.pp.ua"
+  argocd_host        = local.hosts.argocd
   ecr_repository_url = module.ecr.repository_url
   rds_endpoint       = module.rds.db_endpoint
+  django_host         = local.hosts.django
+  django_dev_host     = local.hosts.django_dev
+  django_staging_host = local.hosts.django_staging
 
   depends_on = [
     module.eks,
@@ -112,6 +129,8 @@ module "monitoring" {
   storage_size       = "5Gi"
   retention          = "3d"
   ingress_enabled    = false
+  grafana_host       = local.hosts.grafana
+  prometheus_host    = local.hosts.prometheus
 
   depends_on = [module.eks, module.cluster_addons]
 }
@@ -138,7 +157,7 @@ module "media_s3" {
   namespace         = "wagtail"
   service_account   = "django"
   cors_allowed_origins = [
-    "https://django-app.dvankevich.pp.ua",
+    "https://${local.hosts.django}",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
   ]
@@ -158,7 +177,7 @@ module "media_s3_dev" {
   name_suffix       = "dev"
   environment       = "dev"
   cors_allowed_origins = [
-    "https://django-app-dev.dvankevich.pp.ua",
+    "https://${local.hosts.django_dev}",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
   ]
@@ -178,7 +197,7 @@ module "media_s3_staging" {
   name_suffix       = "staging"
   environment       = "staging"
   cors_allowed_origins = [
-    "https://django-app-staging.dvankevich.pp.ua",
+    "https://${local.hosts.django_staging}",
   ]
 
   depends_on = [module.eks]

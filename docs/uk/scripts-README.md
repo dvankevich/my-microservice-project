@@ -8,6 +8,7 @@
 
 - Встановлений `kubectl` з налаштованим і активним контекстом EKS-кластера.
 - Права на масштабування `Deployment`, `StatefulSet` та керування `CronJob` у неймспейсах `jenkins` і `argocd`.
+- `APP_DOMAIN` для `start`. Це `terraform output -raw domain`. `stop`, `status` і `help` її не потребують.
 
 ## Використання
 
@@ -20,7 +21,8 @@ chmod +x scripts/cicd.sh
 Запуск:
 
 ```bash
-./scripts/cicd.sh <команда>
+APP_DOMAIN=$(terraform output -raw domain) ./scripts/cicd.sh start
+./scripts/cicd.sh status
 ```
 
 | Команда | Опис |

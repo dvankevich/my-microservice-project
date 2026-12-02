@@ -232,7 +232,7 @@ Provisions cluster-wide ingress, metrics for HPA, storage class, and TLS certifi
 
 * **`cert-manager` & `ClusterIssuer` (`main.tf`)**: Installs `cert-manager` (`crds.enabled = true`) and provisions the production Let's Encrypt `ClusterIssuer` (`letsencrypt-prod`) using HTTP-01 challenge validation via the `nginx` ingress class.
 
-* **ELB Hostname Output (`outputs.tf`)**: Exports `ingress_elb_hostname` so DNS `CNAME` records for `django-app`, `django-app-dev`, `django-app-staging`, `jenkins`, `argocd`, and `grafana` on `dvankevich.pp.ua` can be retrieved directly from Terraform outputs.
+* **ELB Hostname Output (`outputs.tf`)**: Exports `ingress_elb_hostname`. Public names come from `var.domain` (default `dvankevich.pp.ua`) and `var.host_prefixes`, and `terraform output app_hosts` lists them. Point a `CNAME` for every name except `prometheus` (its Ingress is off) at that ELB hostname. `terraform output -raw acme_email` is the Let's Encrypt address (`admin@<domain>`).
 
 ### `jenkins` (`./modules/jenkins`)
 
@@ -246,7 +246,7 @@ Deploys Jenkins into the `jenkins` namespace using the Terraform `helm` and `kub
 
 * **Declarative JCasC & Seed Job (`values.yaml` & `secrets.yaml`)**:
 
-  * Injects `module.ecr.repository_url` dynamically via `templatefile` as a global Jenkins environment variable (`ECR_REPO_URL`).
+  * Injects `module.ecr.repository_url` dynamically via `templatefile` as a global Jenkins environment variable (`ECR_REPO_URL`). The same block sets `APP_DOMAIN` from `var.domain`. The DAST stage in `Django/Jenkinsfile` builds `https://django-app-dev.$APP_DOMAIN` and `https://django-app-staging.$APP_DOMAIN` from it.
 
   * Loads the Jenkins admin password and GitHub Fine-grained Personal Access Token (`github-token`) from the gitignored `modules/jenkins/secrets.yaml` file.
 
@@ -266,7 +266,7 @@ Deploys Argo CD and **Argo CD Image Updater** into the `argocd` namespace as the
 
 * **Declarative Applications & ImageUpdaters Chart (`argo_cd.tf` & `charts/`)**: Deploys a local `argo-apps` Helm release that provisions:
 
-  * Three `Application` resources watching `charts/django-app` on `main`, with automated `prune: true`, `selfHeal: true`, and `createSecrets=false`. Each Application sets `env.POSTGRES_HOST` from `module.rds.db_endpoint` (`terraform output rds_endpoint`). The hostname is not stored in `charts/django-app/values.yaml`. `django-app` deploys `values.yaml` into `wagtail` (2 replicas, HPA, LoadBalancer). `django-app-dev` and `django-app-staging` add `values-dev.yaml` / `values-staging.yaml` and deploy one replica without HPA, as `ClusterIP`, into `wagtail-dev` and `wagtail-staging`.
+  * Three `Application` resources watching `charts/django-app` on `main`, with automated `prune: true`, `selfHeal: true`, and `createSecrets=false`. Each Application sets `env.POSTGRES_HOST` from `module.rds.db_endpoint` (`terraform output rds_endpoint`) and sets `ingress.host`, `env.ALLOWED_HOSTS`, and `env.CSRF_TRUSTED_ORIGINS` from `terraform output app_hosts`. Those fields stay empty in `charts/django-app`. `django-app` deploys `values.yaml` into `wagtail` (2 replicas, HPA, LoadBalancer). `django-app-dev` and `django-app-staging` add `values-dev.yaml` / `values-staging.yaml` and deploy one replica without HPA, as `ClusterIP`, into `wagtail-dev` and `wagtail-staging`.
 
   * Three `ImageUpdater` resources (`argocd-image-updater.argoproj.io/v1alpha1`) with `newest-build` and `writeBackConfig.method: argocd`. `django-app-updater` accepts only numeric tags (`regexp:^[0-9]+$`). `django-app-dev-updater` accepts `regexp:^dev-[0-9]+$`. `django-app-staging-updater` accepts `regexp:^staging-[0-9]+$`. Each `namePattern` is an exact application name, so a dev tag cannot move production.
 
@@ -415,6 +415,8 @@ terraform output -raw ingress_elb_hostname
 
 ```
 
+Public names are `terraform output app_hosts`, built from `var.domain` and `var.host_prefixes`. Create a `CNAME` for each name except `prometheus` to `ingress_elb_hostname`. The steps below use the default `django-app.dvankevich.pp.ua`.
+
 Configure DNS for your application domain (`django-app.dvankevich.pp.ua`):
 
 * **Recommended (`CNAME` record):** Point `django-app` to the `ingress_elb_hostname` (`<id>.eu-central-1.elb.amazonaws.com`).
@@ -460,11 +462,14 @@ helm upgrade --install django-app ./charts/django-app \
   --create-namespace \
   -f ./charts/django-app/values.yaml \
   -f ./charts/django-app/secrets.yaml \
-  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint) \
+  --set ingress.host=django-app.$(terraform output -raw domain) \
+  --set env.ALLOWED_HOSTS=django-app.$(terraform output -raw domain) \
+  --set env.CSRF_TRUSTED_ORIGINS=https://django-app.$(terraform output -raw domain)
 
 ```
 
-`env.POSTGRES_HOST` is empty in git. Without `--set`, the pods have no database host. Argo CD sets the same value from `terraform output rds_endpoint`, so a GitOps sync does not need this flag.
+`env.POSTGRES_HOST`, `ingress.host`, `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS` are empty in git. Without these flags the pods have no database host and no public name. Argo CD sets them from `terraform output rds_endpoint` and `terraform output app_hosts`, so a GitOps sync does not need the flags. The prefix `django-app` is `host_prefixes.django`.
 
 *(To deploy without creating a separate application ELB and route traffic solely through `ingress-nginx`, override the switch with `--set service.type=ClusterIP`. If updating an existing deployment manually after pushing a new image with the `:latest` tag, run `kubectl rollout restart deployment/django-app-django -n wagtail`.)*
 
@@ -554,7 +559,10 @@ helm upgrade --install django-app ./charts/django-app \
   -n wagtail \
   -f ./charts/django-app/values.yaml \
   -f ./charts/django-app/secrets.yaml \
-  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)
+  --set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint) \
+  --set ingress.host=django-app.$(terraform output -raw domain) \
+  --set env.ALLOWED_HOSTS=django-app.$(terraform output -raw domain) \
+  --set env.CSRF_TRUSTED_ORIGINS=https://django-app.$(terraform output -raw domain)
 
 kubectl get hpa,pods -n wagtail
 
@@ -777,7 +785,7 @@ All database architecture settings are controlled via `module "rds"` in `main.tf
    
    ```
 
-3. **Leave the hostname out of git.** `postgres.enabled` is already `false`. `env.POSTGRES_HOST` in `charts/django-app/values.yaml` stays empty. `module.argo_cd` sets the Helm parameter `env.POSTGRES_HOST` on `django-app`, `django-app-dev`, and `django-app-staging` from `module.rds.db_endpoint`. A full `terraform apply` updates those Applications. `env.POSTGRES_USER` stays `"wagtail_user"`. Ensure `django-app-secret` in `wagtail` holds the matching `POSTGRES_PASSWORD` (and the same secret in `wagtail-dev` and `wagtail-staging`):
+3. **Leave the database host and the public names out of git.** `postgres.enabled` is already `false`. `env.POSTGRES_HOST`, `ingress.host`, `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS` in `charts/django-app` stay empty. `module.argo_cd` sets `env.POSTGRES_HOST` from `module.rds.db_endpoint` and the three name fields from `terraform output app_hosts` on `django-app`, `django-app-dev`, and `django-app-staging`. A full `terraform apply` updates those Applications. `env.POSTGRES_USER` stays `"wagtail_user"`. Ensure `django-app-secret` in `wagtail` holds the matching `POSTGRES_PASSWORD` (and the same secret in `wagtail-dev` and `wagtail-staging`):
 
    ```
    helm template django-app ./charts/django-app \
@@ -787,7 +795,7 @@ All database architecture settings are controlled via `module "rds"` in `main.tf
    
    ```
 
-4. **Let Argo CD write the host.** Do not commit an RDS hostname into `values.yaml`. After apply, Argo CD puts `POSTGRES_HOST` from `terraform output -raw rds_endpoint` into each environment ConfigMap. A direct Helm install outside Argo CD must pass that output with `--set env.POSTGRES_HOST=$(terraform output -raw rds_endpoint)`.
+4. **Let Argo CD write the host and the public names.** Do not commit an RDS hostname or a site name into the chart. After apply, Argo CD puts `POSTGRES_HOST` from `terraform output -raw rds_endpoint` and the names from `terraform output app_hosts` into each environment. A direct Helm install outside Argo CD must pass `--set env.POSTGRES_HOST`, `--set ingress.host`, `--set env.ALLOWED_HOSTS`, and `--set env.CSRF_TRUSTED_ORIGINS`.
 
 ## Deploy Jenkins CI/CD Server & DevSecOps Kaniko Pipeline
 

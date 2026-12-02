@@ -89,6 +89,8 @@ resource "helm_release" "jenkins" {
   values = compact([
     templatefile("${path.module}/values.yaml", {
       ecr_repository_url = var.ecr_repository_url
+      jenkins_host       = var.jenkins_host
+      app_domain         = var.app_domain
     }),
     try(file("${path.module}/secrets.yaml"), ""),
   ])

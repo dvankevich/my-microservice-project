@@ -43,7 +43,6 @@ variable "ingress_enabled" {
 variable "prometheus_host" {
   description = "Доменне ім'я для Prometheus Ingress (якщо ingress_enabled = true)"
   type        = string
-  default     = "prometheus.dvankevich.pp.ua"
 }
 
 variable "cluster_issuer_name" {
@@ -61,7 +60,6 @@ variable "grafana_enabled" {
 variable "grafana_host" {
   description = "Доменне ім'я для веб-інтерфейсу Grafana"
   type        = string
-  default     = "grafana.dvankevich.pp.ua"
 }
 
 variable "grafana_ingress_enabled" {

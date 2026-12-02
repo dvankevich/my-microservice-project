@@ -13,6 +13,12 @@ applications:
             value: "false"
           - name: env.POSTGRES_HOST
             value: "${rds_endpoint}"
+          - name: ingress.host
+            value: "${django_host}"
+          - name: env.ALLOWED_HOSTS
+            value: "${django_host}"
+          - name: env.CSRF_TRUSTED_ORIGINS
+            value: "https://${django_host}"
     destination:
       server: https://kubernetes.default.svc
       namespace: wagtail
@@ -37,6 +43,12 @@ applications:
             value: "false"
           - name: env.POSTGRES_HOST
             value: "${rds_endpoint}"
+          - name: ingress.host
+            value: "${django_dev_host}"
+          - name: env.ALLOWED_HOSTS
+            value: "${django_dev_host}"
+          - name: env.CSRF_TRUSTED_ORIGINS
+            value: "https://${django_dev_host}"
     destination:
       server: https://kubernetes.default.svc
       namespace: wagtail-dev
@@ -61,6 +73,12 @@ applications:
             value: "false"
           - name: env.POSTGRES_HOST
             value: "${rds_endpoint}"
+          - name: ingress.host
+            value: "${django_staging_host}"
+          - name: env.ALLOWED_HOSTS
+            value: "${django_staging_host}"
+          - name: env.CSRF_TRUSTED_ORIGINS
+            value: "https://${django_staging_host}"
     destination:
       server: https://kubernetes.default.svc
       namespace: wagtail-staging

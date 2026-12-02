@@ -64,6 +64,21 @@ output "ingress_elb_hostname" {
   value       = module.cluster_addons.ingress_elb_hostname
 }
 
+output "domain" {
+  description = "Базовий публічний домен"
+  value       = var.domain
+}
+
+output "app_hosts" {
+  description = "Публічні імена сервісів і оточень, зібрані з domain і host_prefixes"
+  value       = local.hosts
+}
+
+output "acme_email" {
+  description = "Email Let's Encrypt для ClusterIssuer"
+  value       = local.acme_email
+}
+
 #-------------Jenkins-------------
 
 output "jenkins_release" {

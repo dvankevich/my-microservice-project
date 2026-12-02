@@ -25,7 +25,21 @@ variable "image_updater_chart_version" {
 variable "argocd_host" {
   description = "Доменне ім'я для веб-інтерфейсу Argo CD"
   type        = string
-  default     = "argocd.dvankevich.pp.ua"
+}
+
+variable "django_host" {
+  description = "Публічний хост продакшн Django. Argo CD підставляє його в ingress.host і ALLOWED_HOSTS."
+  type        = string
+}
+
+variable "django_dev_host" {
+  description = "Публічний хост Django dev."
+  type        = string
+}
+
+variable "django_staging_host" {
+  description = "Публічний хост Django staging."
+  type        = string
 }
 
 variable "rds_endpoint" {

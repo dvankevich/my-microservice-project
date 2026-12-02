@@ -157,9 +157,13 @@ pipeline {
       }
       steps {
         script {
+          def domain = env.APP_DOMAIN
+          if (!domain) {
+            error 'APP_DOMAIN is not set. It comes from Terraform variable domain via Jenkins JCasC.'
+          }
           def targetUrl = env.TRACKED_BRANCH == 'dev'
-            ? 'https://django-app-dev.dvankevich.pp.ua'
-            : 'https://django-app-staging.dvankevich.pp.ua'
+            ? "https://django-app-dev.${domain}"
+            : "https://django-app-staging.${domain}"
 
           container('dast') {
             withEnv(["DAST_TARGET_URL=${targetUrl}"]) {

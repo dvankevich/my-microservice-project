@@ -27,16 +27,10 @@
 
 ## Конфігурація
 
-Параметри цільового оточення задані на початку `run-tests.sh`. Їх можна змінити, якщо розгортання йде в інший неймспейс або домен:
+Скрипт читає `APP_DOMAIN` і збирає продакшн-хост як `django-app.$APP_DOMAIN`. Це `host_prefixes.django` плюс `terraform output -raw domain`. Неймспейс, deployment і регіон лишаються в скрипті.
 
 ```bash
-NAMESPACE="wagtail"
-DOMAIN="django-app.dvankevich.pp.ua"
-URL="https://${DOMAIN}/"
-DEPLOYMENT="django-app-django"
-HPA_NAME="django-app-django-hpa"
-AWS_REGION="eu-central-1"
-RDS_INSTANCE_ID="wagtail-db"
+APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh
 ```
 
 ## Використання
@@ -53,19 +47,19 @@ chmod +x run-tests.sh
 * **Повний стандартний набір (~9–10 хвилин):**
   Виконує всі перевірки застосунку, 3-хвилинний тест навантаження `hey` і чекає до 7 хвилин, поки Kubernetes HPA завершить 5-хвилинне вікно стабілізації масштабування вниз назад до `2` реплік:
   ```bash
-  ./run-tests.sh
+  APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh
   ```
 
 * **Швидкий режим (`--fast`, ~4 хвилини):**
   Виконує всі перевірки і 3-хвилинний тест навантаження, але не чекає вікна масштабування HPA вниз після навантаження:
   ```bash
-  ./run-tests.sh --fast
+  APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh --fast
   ```
 
 * **Перевірка Amazon RDS (`--with-db`):**
   Додає етап 5. Зсередини пода Django запускає `python manage.py check --database default`, а якщо доступний AWS CLI — записує статус інстанса RDS `wagtail-db`. Скрипт не перезапускає под бази. PostgreSQL у кластері вимкнено (`postgres.enabled: false` у `charts/django-app/values.yaml`).
   ```bash
-  ./run-tests.sh --with-db
+  APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh --with-db
   ```
 
 Будь-який інший прапорець, зокрема `--help`, відхиляється. Скрипт друкує два підтримувані варіанти і завершується зі статусом 1.

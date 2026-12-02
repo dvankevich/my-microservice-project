@@ -39,5 +39,9 @@ variable "storage_size" {
 variable "jenkins_host" {
   description = "Доменне ім'я для доступу до Jenkins через Ingress"
   type        = string
-  default     = "jenkins.dvankevich.pp.ua"
+}
+
+variable "app_domain" {
+  description = "Базовий домен з var.domain. JCasC кладе його в APP_DOMAIN для DAST."
+  type        = string
 }

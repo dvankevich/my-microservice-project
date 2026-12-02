@@ -13,7 +13,8 @@ service:
 ingress:
   enabled: true
   className: "nginx"
-  host: "django-app.dvankevich.pp.ua"
+  # Хост задає Argo CD з terraform output app_hosts.django.
+  host: ""
   tls:
     enabled: true
     secretName: "django-app-tls"
@@ -85,8 +86,9 @@ env:
   DJANGO_SETTINGS_MODULE: "mysite.settings.docker"
   PORT: "8000"
   DEBUG: "False"
-  ALLOWED_HOSTS: "django-app.dvankevich.pp.ua"
-  CSRF_TRUSTED_ORIGINS: "https://django-app.dvankevich.pp.ua"
+  # Хост і CSRF задає Argo CD з terraform output app_hosts.django.
+  ALLOWED_HOSTS: ""
+  CSRF_TRUSTED_ORIGINS: ""
   POSTGRES_DB: "wagtail"
   POSTGRES_USER: "wagtail_user"
   # Хост не зберігаємо в git. Argo CD підставляє terraform output rds_endpoint.

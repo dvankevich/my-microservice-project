@@ -7,7 +7,6 @@ variable "ingress_replica_count" {
 variable "acme_email" {
   description = "Email для сповіщень Let's Encrypt про сертифікати"
   type        = string
-  default     = "admin@dvankevich.pp.ua"
 }
 
 variable "cluster_issuer_name" {

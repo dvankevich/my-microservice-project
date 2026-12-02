@@ -8,6 +8,7 @@ A script to quickly stop and start **Jenkins**, **Argo CD**, and **Argo CD Image
 
 - `kubectl` installed, with a configured and active EKS cluster context.
 - Permission to scale `Deployment` and `StatefulSet`, and to manage `CronJob`, in the `jenkins` and `argocd` namespaces.
+- `APP_DOMAIN` for `start`. It is `terraform output -raw domain`. `stop`, `status`, and `help` do not need it.
 
 ## Usage
 
@@ -20,7 +21,8 @@ chmod +x scripts/cicd.sh
 Run:
 
 ```bash
-./scripts/cicd.sh <command>
+APP_DOMAIN=$(terraform output -raw domain) ./scripts/cicd.sh start
+./scripts/cicd.sh status
 ```
 
 | Command | Description |

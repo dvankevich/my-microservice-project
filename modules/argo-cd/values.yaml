@@ -24,7 +24,7 @@ server:
   ingress:
     enabled: true
     ingressClassName: nginx
-    hostname: argocd.dvankevich.pp.ua
+    hostname: ${argocd_host}
     annotations:
       cert-manager.io/cluster-issuer: letsencrypt-prod
     tls: true

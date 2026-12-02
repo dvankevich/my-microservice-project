@@ -27,16 +27,10 @@ Ensure the following command-line utilities are installed and available in your 
 
 ## Configuration
 
-The target environment parameters are defined at the top of `run-tests.sh` and can be adjusted if deploying to a different namespace or domain:
+The script reads `APP_DOMAIN` and builds the production host as `django-app.$APP_DOMAIN`. That is `host_prefixes.django` plus `terraform output -raw domain`. Namespace, deployment, and region stay in the script.
 
 ```bash
-NAMESPACE="wagtail"
-DOMAIN="django-app.dvankevich.pp.ua"
-URL="https://${DOMAIN}/"
-DEPLOYMENT="django-app-django"
-HPA_NAME="django-app-django-hpa"
-AWS_REGION="eu-central-1"
-RDS_INSTANCE_ID="wagtail-db"
+APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh
 ```
 
 ## Usage
@@ -53,19 +47,19 @@ chmod +x run-tests.sh
 * **Standard Full Suite (~9–10 minutes):**
   Runs all application checks, executes the 3-minute `hey` load test, and waits up to 7 minutes for Kubernetes HPA to complete its 5-minute scale-down stabilization cooldown back to `2` replicas:
   ```bash
-  ./run-tests.sh
+  APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh
   ```
 
 * **Fast Mode (`--fast`, ~4 minutes):**
   Runs all checks and the 3-minute load test, but skips waiting for the post-load HPA scale-down window:
   ```bash
-  ./run-tests.sh --fast
+  APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh --fast
   ```
 
 * **Include the Amazon RDS check (`--with-db`):**
   Adds stage 5. From inside the Django pod it runs `python manage.py check --database default`, and if the AWS CLI is available it records the status of the RDS instance `wagtail-db`. The script does not restart a database pod. In-cluster PostgreSQL is off (`postgres.enabled: false` in `charts/django-app/values.yaml`).
   ```bash
-  ./run-tests.sh --with-db
+  APP_DOMAIN=$(terraform output -raw domain) ./run-tests.sh --with-db
   ```
 
 Any other flag, including `--help`, is rejected. The script prints the two supported options and exits with status 1.

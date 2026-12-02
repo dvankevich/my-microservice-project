@@ -31,6 +31,13 @@ Examples:
 EOF
 }
 
+require_app_domain() {
+  if [[ -z "${APP_DOMAIN:-}" ]]; then
+    echo "Error: APP_DOMAIN is not set. Run: APP_DOMAIN=\$(terraform output -raw domain) $0 $*" >&2
+    exit 1
+  fi
+}
+
 check_prerequisites() {
   if ! command -v kubectl &>/dev/null; then
     echo "Error: 'kubectl' is not installed or not in PATH." >&2
@@ -45,6 +52,7 @@ check_prerequisites() {
 }
 
 cmd_start() {
+  require_app_domain start
   check_prerequisites
   log "Active Kubernetes context: ${CONTEXT}"
 
@@ -53,7 +61,7 @@ cmd_start() {
     log "Starting Jenkins in namespace '${JENKINS_NS}'..."
     kubectl scale statefulset --all --replicas=1 -n "$JENKINS_NS"
     kubectl rollout status statefulset/jenkins -n "$JENKINS_NS" --timeout="$ROLLOUT_TIMEOUT"
-    pass "Jenkins is Running (https://jenkins.dvankevich.pp.ua)."
+    pass "Jenkins is Running (https://jenkins.${APP_DOMAIN})."
   else
     warn "Namespace '${JENKINS_NS}' not found, skipping."
   fi
@@ -80,7 +88,7 @@ cmd_start() {
       kubectl rollout status "$deploy" -n "$ARGOCD_NS" --timeout="$ROLLOUT_TIMEOUT"
     done
 
-    pass "Argo CD is Running (https://argocd.dvankevich.pp.ua)."
+    pass "Argo CD is Running (https://argocd.${APP_DOMAIN})."
   else
     warn "Namespace '${ARGOCD_NS}' not found, skipping."
   fi

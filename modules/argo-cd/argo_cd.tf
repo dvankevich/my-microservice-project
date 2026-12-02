@@ -20,7 +20,9 @@ resource "helm_release" "argo_cd" {
   timeout          = 600
 
   values = [
-    file("${path.module}/values.yaml")
+    templatefile("${path.module}/values.yaml", {
+      argocd_host = var.argocd_host
+    })
   ]
 
   set {
@@ -266,8 +268,11 @@ resource "helm_release" "argo_apps" {
 
   values = [
     templatefile("${path.module}/charts/values.yaml", {
-      ecr_repository_url = var.ecr_repository_url
-      rds_endpoint       = var.rds_endpoint
+      ecr_repository_url  = var.ecr_repository_url
+      rds_endpoint        = var.rds_endpoint
+      django_host         = var.django_host
+      django_dev_host     = var.django_dev_host
+      django_staging_host = var.django_staging_host
     })
   ]
 

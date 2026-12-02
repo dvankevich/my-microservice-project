@@ -2,7 +2,11 @@
 set -euo pipefail
 
 NAMESPACE="wagtail"
-DOMAIN="django-app.dvankevich.pp.ua"
+if [[ -z "${APP_DOMAIN:-}" ]]; then
+  echo "Error: APP_DOMAIN is not set. Run: APP_DOMAIN=\$(terraform output -raw domain) $0 $*" >&2
+  exit 1
+fi
+DOMAIN="django-app.${APP_DOMAIN}"
 URL="https://${DOMAIN}/"
 DEPLOYMENT="django-app-django"
 HPA_NAME="django-app-django-hpa"
