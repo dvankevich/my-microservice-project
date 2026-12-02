@@ -22,3 +22,8 @@ variable "vpc_name" {
   description = "Ім'я VPC"
   type        = string
 }
+
+variable "cluster_name" {
+  description = "Ім'я EKS-кластера для тегів kubernetes.io/cluster на підмережах"
+  type        = string
+}

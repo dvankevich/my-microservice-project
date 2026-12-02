@@ -96,6 +96,7 @@ my-microservice-project/
 │   │   ├── eks.tf                    # Кластер EKS, IAM-роль кластера і конфігурація доступу
 │   │   ├── node.tf                   # Керовані групи вузлів (general, prod) і IAM-роль вузлів
 │   │   ├── outputs.tf                # Експортує endpoint кластера, ім'я, ARN ролі вузлів і виходи провайдера OIDC
+│   │   ├── subnet_tags.tf            # Забуває старі aws_ec2_tag; теги підмереж живуть у модулі vpc
 │   │   └── variables.tf
 │   ├── jenkins/
 │   │   ├── jenkins.tf                # IAM-роль (IRSA), Kubernetes Namespace/SA і Helm-реліз Jenkins
@@ -203,15 +204,17 @@ my-microservice-project/
 
 ### `eks` (`./modules/eks`)
 
-Створює керований кластер Amazon EKS в `eu-central-1`, що працює на публічних підмережах, створених модулем `vpc`:
+Створює керований кластер Amazon EKS в `eu-central-1`. ENI control plane і обидві групи вузлів стоять у приватних підмережах модуля `vpc` і виходять в інтернет через спільний NAT Gateway. Публічні підмережі лишаються для цього NAT Gateway і для internet-facing балансувальників.
 
-* **Кластер і IAM-роль (`eks.tf`)**: створює IAM-роль для control plane EKS із прикріпленою `AmazonEKSClusterPolicy`, потім створює ресурс `aws_eks_cluster` (`eks-cluster-demo`). Кластер налаштований і на публічний, і на приватний доступ до API endpoint і використовує `authentication_mode = "API"` разом із `bootstrap_cluster_creator_admin_permissions = true`.
+* **Кластер і IAM-роль (`eks.tf`)**: створює IAM-роль для control plane EKS із прикріпленою `AmazonEKSClusterPolicy`, потім створює ресурс `aws_eks_cluster` (`eks-cluster-demo`). ENI control plane створюються лише в приватних підмережах. Кластер налаштований і на публічний, і на приватний доступ до API endpoint і використовує `authentication_mode = "API"` разом із `bootstrap_cluster_creator_admin_permissions = true`.
 
-* **Керовані групи вузлів (`node.tf`)**: дві групи `t3.small` спільно використовують IAM-роль вузлів і публічні підмережі. `general` (`main.tf`: `desired_size = 4`, `min_size = 3`, `max_size = 9`, мітка `role=general`, без taint) запускає системні додатки, Ingress, cert-manager, Jenkins, Argo CD, моніторинг і застосунки dev/staging. `prod` (`desired_size = 2`, `min_size = 2`, `max_size = 4`, мітка `role=production`, taint `dedicated=production:NoSchedule`) запускає лише продакшн-поди Django. DaemonSet, які толерують будь-який taint (`kube-proxy`, `aws-node`, `ebs-csi-node`, `prometheus-node-exporter`), усе одно працюють на вузлах `prod`; без них у вузла немає мережі.
+* **Керовані групи вузлів (`node.tf`)**: дві групи `t3.small` спільно використовують IAM-роль вузлів і приватні підмережі. `general` (`main.tf`: `desired_size = 4`, `min_size = 3`, `max_size = 9`, мітка `role=general`, без taint) запускає системні додатки, Ingress, cert-manager, Jenkins, Argo CD, моніторинг і застосунки dev/staging. `prod` (`desired_size = 2`, `min_size = 2`, `max_size = 4`, мітка `role=production`, taint `dedicated=production:NoSchedule`) запускає лише продакшн-поди Django. DaemonSet, які толерують будь-який taint (`kube-proxy`, `aws-node`, `ebs-csi-node`, `prometheus-node-exporter`), усе одно працюють на вузлах `prod`; без них у вузла немає мережі.
 
   * **Щільність подів:** плагін VPC CNI обмежує кожен `t3.small` (2 GiB RAM) **11 подами**. Запити продакшну — 100m CPU / 200Mi, тож два або три поди Django вміщаються на один вузол `prod` поруч із цими DaemonSet. `max_size = 4` залишає запас під стелю HPA в 6 реплік плюс surge rolling update.
 
   * **Правило життєвого циклу автоскейлера:** обидві групи задають `lifecycle { ignore_changes = [scaling_config[0].desired_size] }`, щоб Terraform не змагався з Cluster Autoscaler. Пізніше `desired_size` змінюють через `aws eks update-nodegroup-config`. Керована група позначена тегом `k8s.io/cluster-autoscaler/eks-cluster-demo=owned`, тож наявна IAM-політика автоскейлера покриває `prod` без нової ролі. `balance-similar-node-groups` не змішує групи: їхні мітки та taint різні.
+
+* **Теги підмереж (`modules/vpc/vpc.tf`)**: публічні підмережі мають `kubernetes.io/role/elb=1` і `kubernetes.io/cluster/eks-cluster-demo=shared`. Приватні мають `kubernetes.io/role/internal-elb=1` і той самий тег кластера. `ingress-nginx` і продакшн `LoadBalancer` Django лишаються в публічних підмережах. Ці теги належать `aws_subnet`, а не окремому `aws_ec2_tag`.
 
 * **Драйвер EBS CSI та IRSA (`ebs-csi.tf` і `outputs.tf`)**: створює IAM OIDC identity provider для кластера, окрему IAM-роль із `AmazonEBSCSIDriverPolicy`, прив'язану до `kube-system:ebs-csi-controller-sa`, встановлює додаток EKS `aws-ebs-csi-driver` і експортує `oidc_provider_arn` та `oidc_provider_url` для подальших ролей IRSA.
 
@@ -971,7 +974,7 @@ Prometheus і **Grafana** створюються через `./modules/monitorin
 
 * **Увімкнені компоненти:**
 
-  * `prometheus-server` (`requests: 100m CPU / 256Mi RAM`, `limits: 500m CPU / 512Mi RAM`) з retention TSDB `3d` і PersistentVolumeClaim `5Gi` `ebs-gp3`.
+  * `prometheus-server` (`requests: 100m CPU / 384Mi RAM`, `limits: 500m CPU / 1Gi RAM`) з retention TSDB `3d` і PersistentVolumeClaim `5Gi` `ebs-gp3`. Ліміт 1Gi покриває відтворення WAL наявного TSDB; на 512Mi процес отримував OOMKilled під час старту.
 
   * `grafana` (`requests: 50m CPU / 128Mi RAM`, `limits: 250m CPU / 256Mi RAM`) з PersistentVolumeClaim `2Gi` `ebs-gp3` для постійних дашбордів і облікових даних, HTTPS Ingress (`https://grafana.dvankevich.pp.ua`) і попередньо налаштованим джерелом даних за замовчуванням `Prometheus (main)`.
 

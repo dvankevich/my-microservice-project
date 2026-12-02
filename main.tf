@@ -12,6 +12,7 @@ module "vpc" {
   private_subnets    = ["10.0.4.0/24", "10.0.5.0/24", "10.0.6.0/24"]       # Приватні підмережі
   availability_zones = ["eu-central-1a", "eu-central-1b", "eu-central-1c"] # Зони доступності
   vpc_name           = "vpc"                                               # Ім'я VPC
+  cluster_name       = "eks-cluster-demo"                                  # Теги kubernetes.io/cluster на підмережах
 }
 
 # Підключаємо модуль ECR
@@ -22,24 +23,24 @@ module "ecr" {
 
 # Підключаємо модуль EKS
 module "eks" {
-  source        = "./modules/eks"
-  cluster_name  = "eks-cluster-demo"        # Назва кластера
-  subnet_ids    = module.vpc.public_subnets # ID підмереж
-  instance_type = "t3.small"                # Тип інстансів
-  desired_size  = 4                         # Бажана кількість нодів
-  max_size      = 9                         # Максимальна кількість нодів
-  min_size      = 3                         # Мінімальна кількість нодів
+  source             = "./modules/eks"
+  cluster_name       = "eks-cluster-demo"         # Назва кластера
+  private_subnet_ids = module.vpc.private_subnets # ENI control plane і node group, вихід через NAT
+  instance_type      = "t3.small"                 # Тип інстансів
+  desired_size       = 4                          # Бажана кількість нодів
+  max_size           = 9                          # Максимальна кількість нодів
+  min_size           = 3                          # Мінімальна кількість нодів
 }
 
 # Отримуємо дані кластера EKS для провайдерів Helm та Kubernetes
+# Без depends_on на весь модуль: інакше будь-яка зміна в module.eks
+# відкладає читання endpoint, і провайдери Helm та Kubernetes падають на localhost.
 data "aws_eks_cluster" "eks" {
-  name       = module.eks.eks_cluster_name
-  depends_on = [module.eks]
+  name = module.eks.eks_cluster_name
 }
 
 data "aws_eks_cluster_auth" "eks" {
-  name       = module.eks.eks_cluster_name
-  depends_on = [module.eks]
+  name = module.eks.eks_cluster_name
 }
 
 provider "kubernetes" {

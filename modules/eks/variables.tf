@@ -8,8 +8,8 @@ variable "cluster_name" {
   default     = "example-eks-cluster"
 }
 
-variable "subnet_ids" {
-  description = "List of subnet IDs for the EKS cluster"
+variable "private_subnet_ids" {
+  description = "Private subnet IDs for the EKS control plane ENIs and both node groups. Nodes reach the internet through the VPC NAT Gateway."
   type        = list(string)
 }
 

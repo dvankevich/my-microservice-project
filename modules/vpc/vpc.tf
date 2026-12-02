@@ -18,7 +18,9 @@ resource "aws_subnet" "public" {
   map_public_ip_on_launch = true                                # Автоматично надає публічні IP-адреси інстансам у підмережі
 
   tags = {
-    Name = "${var.vpc_name}-public-subnet-${count.index + 1}" # Тег з нумерацією підмережі
+    Name                                        = "${var.vpc_name}-public-subnet-${count.index + 1}" # Тег з нумерацією підмережі
+    "kubernetes.io/role/elb"                    = "1"
+    "kubernetes.io/cluster/${var.cluster_name}" = "shared"
     # count.index — це індекс циклу "count", який починається з 0.
     # ${count.index + 1} додає +1 до індексу, щоб отримати людське позначення (1, 2, 3 замість 0, 1, 2).
   }
@@ -32,7 +34,9 @@ resource "aws_subnet" "private" {
   availability_zone = var.availability_zones[count.index] # Визначаємо зони доступності для підмереж
 
   tags = {
-    Name = "${var.vpc_name}-private-subnet-${count.index + 1}" # Тег для підмережі з нумерацією
+    Name                                        = "${var.vpc_name}-private-subnet-${count.index + 1}" # Тег для підмережі з нумерацією
+    "kubernetes.io/role/internal-elb"           = "1"
+    "kubernetes.io/cluster/${var.cluster_name}" = "shared"
     # ${count.index + 1} використовується, щоб нумерація підмереж починалася з 1.
   }
 }

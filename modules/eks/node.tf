@@ -49,8 +49,8 @@ resource "aws_eks_node_group" "general" {
   # IAM-роль для вузлів
   node_role_arn = aws_iam_role.nodes.arn
 
-  # Підмережі, де будуть EC2-вузли
-  subnet_ids = var.subnet_ids
+  # Вузли в приватних підмережах. Вихід в інтернет через NAT Gateway.
+  subnet_ids = var.private_subnet_ids
 
   # Тип EC2-інстансів для вузлів
   capacity_type  = "ON_DEMAND"
@@ -73,6 +73,12 @@ resource "aws_eks_node_group" "general" {
     role = "general" # Тег "role" зі значенням "general"
   }
 
+  # Теги ASG для Cluster Autoscaler. Нова група після заміни subnet_ids інакше їх губить.
+  tags = {
+    "k8s.io/cluster-autoscaler/enabled"             = "true"
+    "k8s.io/cluster-autoscaler/${var.cluster_name}" = "owned"
+  }
+
   # Залежності для створення Node Group
   depends_on = [
     aws_iam_role_policy_attachment.amazon_eks_worker_node_policy,
@@ -88,12 +94,12 @@ resource "aws_eks_node_group" "general" {
 
 # Окрема група для production-подів Django.
 # Taint не пускає сюди dev, staging, Jenkins, Argo CD, Ingress і моніторинг.
-# Node group отримує тег Cluster Autoscaler автоматично, окрема IAM-політика не потрібна.
+# Теги Cluster Autoscaler стоять на групі нижче, окрема IAM-політика не потрібна.
 resource "aws_eks_node_group" "prod" {
   cluster_name    = aws_eks_cluster.eks.name
   node_group_name = "prod"
   node_role_arn   = aws_iam_role.nodes.arn
-  subnet_ids      = var.subnet_ids
+  subnet_ids      = var.private_subnet_ids
 
   capacity_type  = "ON_DEMAND"
   instance_types = [var.instance_type]
@@ -118,6 +124,11 @@ resource "aws_eks_node_group" "prod" {
     key    = "dedicated"
     value  = "production"
     effect = "NO_SCHEDULE"
+  }
+
+  tags = {
+    "k8s.io/cluster-autoscaler/enabled"             = "true"
+    "k8s.io/cluster-autoscaler/${var.cluster_name}" = "owned"
   }
 
   depends_on = [

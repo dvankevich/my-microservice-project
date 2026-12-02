@@ -96,6 +96,7 @@ my-microservice-project/
 │   │   ├── eks.tf                    # EKS cluster, cluster IAM role, and access configuration
 │   │   ├── node.tf                   # Managed node groups (general, prod) and node IAM role
 │   │   ├── outputs.tf                # Exports cluster endpoint, name, node role ARN, and OIDC provider outputs
+│   │   ├── subnet_tags.tf            # Forgets old aws_ec2_tag resources; subnet tags live in the vpc module
 │   │   └── variables.tf
 │   ├── jenkins/
 │   │   ├── jenkins.tf                # IAM role (IRSA), Kubernetes Namespace/SA, and Jenkins Helm release
@@ -203,15 +204,17 @@ Provisions a private Amazon ECR repository for container images:
 
 ### `eks` (`./modules/eks`)
 
-Provisions a managed Amazon EKS cluster in `eu-central-1` running on the public subnets created by the `vpc` module:
+Provisions a managed Amazon EKS cluster in `eu-central-1`. Control plane ENIs and both node groups use the private subnets from the `vpc` module and send outbound traffic through the shared NAT Gateway. Public subnets remain for that NAT Gateway and for internet-facing load balancers.
 
-* **Cluster & IAM Role (`eks.tf`)**: Creates an IAM role for the EKS control plane with `AmazonEKSClusterPolicy` attached, then creates the `aws_eks_cluster` resource (`eks-cluster-demo`). The cluster is configured with both public and private API endpoint access and uses `authentication_mode = "API"` together with `bootstrap_cluster_creator_admin_permissions = true`.
+* **Cluster & IAM Role (`eks.tf`)**: Creates an IAM role for the EKS control plane with `AmazonEKSClusterPolicy` attached, then creates the `aws_eks_cluster` resource (`eks-cluster-demo`). Control plane ENIs are placed only in the private subnets. The cluster is configured with both public and private API endpoint access and uses `authentication_mode = "API"` together with `bootstrap_cluster_creator_admin_permissions = true`.
 
-* **Managed Node Groups (`node.tf`)**: Two `t3.small` groups share the node IAM role and the public subnets. `general` (`main.tf`: `desired_size = 4`, `min_size = 3`, `max_size = 9`, label `role=general`, no taint) runs system add-ons, Ingress, cert-manager, Jenkins, Argo CD, monitoring, and the dev/staging apps. `prod` (`desired_size = 2`, `min_size = 2`, `max_size = 4`, label `role=production`, taint `dedicated=production:NoSchedule`) runs only the production Django pods. DaemonSets that tolerate every taint (`kube-proxy`, `aws-node`, `ebs-csi-node`, `prometheus-node-exporter`) still run on `prod` nodes; without them the node has no network.
+* **Managed Node Groups (`node.tf`)**: Two `t3.small` groups share the node IAM role and the private subnets. `general` (`main.tf`: `desired_size = 4`, `min_size = 3`, `max_size = 9`, label `role=general`, no taint) runs system add-ons, Ingress, cert-manager, Jenkins, Argo CD, monitoring, and the dev/staging apps. `prod` (`desired_size = 2`, `min_size = 2`, `max_size = 4`, label `role=production`, taint `dedicated=production:NoSchedule`) runs only the production Django pods. DaemonSets that tolerate every taint (`kube-proxy`, `aws-node`, `ebs-csi-node`, `prometheus-node-exporter`) still run on `prod` nodes; without them the node has no network.
 
   * **Pod density:** The VPC CNI plugin restricts each `t3.small` (2 GiB RAM) to **11 pods**. Production requests are 100m CPU / 200Mi, so two or three Django pods fit on one `prod` node next to those DaemonSets. `max_size = 4` leaves room for the HPA ceiling of 6 replicas plus a rolling-update surge.
 
   * **Autoscaler Lifecycle Rule:** Both groups set `lifecycle { ignore_changes = [scaling_config[0].desired_size] }` so Terraform does not fight Cluster Autoscaler. Change `desired_size` later with `aws eks update-nodegroup-config`. The managed group is tagged `k8s.io/cluster-autoscaler/eks-cluster-demo=owned`, so the existing autoscaler IAM policy covers `prod` without a new role. `balance-similar-node-groups` does not mix the groups: their labels and taints differ.
+
+* **Subnet tags (`modules/vpc/vpc.tf`)**: Public subnets carry `kubernetes.io/role/elb=1` and `kubernetes.io/cluster/eks-cluster-demo=shared`. Private subnets carry `kubernetes.io/role/internal-elb=1` and the same cluster tag. `ingress-nginx` and the production Django `LoadBalancer` stay on the public subnets. These tags belong to `aws_subnet`, not to a separate `aws_ec2_tag`.
 
 * **EBS CSI Driver & IRSA (`ebs-csi.tf` & `outputs.tf`)**: Provisions an IAM OIDC identity provider for the cluster, creates a dedicated IAM role with `AmazonEBSCSIDriverPolicy` bound to `kube-system:ebs-csi-controller-sa`, installs the `aws-ebs-csi-driver` EKS add-on, and exports `oidc_provider_arn` and `oidc_provider_url` for downstream IRSA roles.
 
@@ -971,7 +974,7 @@ To run reliably alongside existing workloads on `t3.small` worker nodes (2 GiB R
 
 * **Enabled Components:**
 
-  * `prometheus-server` (`requests: 100m CPU / 256Mi RAM`, `limits: 500m CPU / 512Mi RAM`) with `3d` TSDB retention and a `5Gi` `ebs-gp3` PersistentVolumeClaim.
+  * `prometheus-server` (`requests: 100m CPU / 384Mi RAM`, `limits: 500m CPU / 1Gi RAM`) with `3d` TSDB retention and a `5Gi` `ebs-gp3` PersistentVolumeClaim. The 1Gi limit covers WAL replay of the existing TSDB; 512Mi was OOMKilled on startup.
 
   * `grafana` (`requests: 50m CPU / 128Mi RAM`, `limits: 250m CPU / 256Mi RAM`) with a `2Gi` `ebs-gp3` PersistentVolumeClaim for persistent dashboards and credentials, HTTPS Ingress (`https://grafana.dvankevich.pp.ua`), and `Prometheus (main)` pre-configured as the default data source.
 

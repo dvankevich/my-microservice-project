@@ -37,9 +37,11 @@ resource "aws_eks_cluster" "eks" {
 
   # Налаштування мережі (VPC)
   vpc_config {
-    endpoint_private_access = true           # Включає приватний доступ до API-сервера
-    endpoint_public_access  = true           # Включає публічний доступ до API-сервера
-    subnet_ids              = var.subnet_ids # Список підмереж, де буде працювати EKS
+    endpoint_private_access = true # Включає приватний доступ до API-сервера
+    endpoint_public_access  = true # Включає публічний доступ до API-сервера
+    # Лише приватні підмережі: ENI control plane поряд із нодами, вихід через NAT.
+    # Публічні лишаються для ELB через теги kubernetes.io на aws_subnet у модулі vpc.
+    subnet_ids = var.private_subnet_ids
   }
 
   # Налаштування доступу до EKS-кластера

@@ -42,6 +42,11 @@ flowchart TB
                 NAT["NAT Gateway + Elastic IP<br/>(10.0.1.0/24)"]
                 IngressELB["AWS LoadBalancer (спільний L7)<br/>ingress-nginx-controller"]
                 AppELB["AWS LoadBalancer (прямий L4)<br/>django-app-django (порт 80)"]
+            end
+
+            %% Приватні підмережі: ENI control plane, групи вузлів і RDS. Вихід через NAT.
+            subgraph PrivateSubnets ["Приватні підмережі: 10.0.4.0/24, 10.0.5.0/24, 10.0.6.0/24 (маршрут: 0.0.0.0/0 -> NAT)"]
+                direction TB
 
                 %% Кластер EKS
                 subgraph EKS ["Кластер Amazon EKS: eks-cluster-demo (t3.small; general min 3/max 9, prod min 2/max 4)"]
@@ -86,11 +91,6 @@ flowchart TB
 
                 EBS_Jenkins[("Том AWS EBS (gp3, 10Gi)<br/>PVC: jenkins-home")]
                 EBS_Prom[("Том AWS EBS (gp3, 5Gi)<br/>PVC: prometheus-server")]
-            end
-
-            %% Приватні підмережі
-            subgraph PrivateSubnets ["Приватні підмережі: 10.0.4.0/24, 10.0.5.0/24, 10.0.6.0/24 (маршрут: 0.0.0.0/0 -> NAT)"]
-                direction TB
 
                 subgraph RDSGroup ["Керований шар бази даних (module.rds)"]
                     RDSSG["Security Group (wagtail-db-sg)<br/>вхід: TCP 5432 з 10.0.0.0/16"]
@@ -182,8 +182,8 @@ flowchart TB
 
 ### 2. Мережева ізоляція (VPC `10.0.0.0/16`)
 
-* **Публічні підмережі (`10.0.1.0/24`, `10.0.2.0/24`, `10.0.3.0/24`):** Містять AWS LoadBalancer, спільний NAT Gateway і робочі вузли EKS у трьох зонах доступності (`eu-central-1a`, `1b`, `1c`). Група вузлів `general` (`t3.small`, min 3 / max 9, мітка `role=general`) виконує платформні та непродакшн-навантаження. Група `prod` (`t3.small`, min 2 / max 4, мітка `role=production`, taint `dedicated=production:NoSchedule`) виконує продакшн-поди Django. DaemonSet, які толерують будь-який taint, усе одно працюють на `prod`.
-* **Приватні підмережі (`10.0.4.0/24`, `10.0.5.0/24`, `10.0.6.0/24`):** Ізолюють керовану базу Amazon RDS PostgreSQL 16 (`publicly_accessible = false`). Вхідний TCP-трафік на порт `5432` дозволений лише з CIDR VPC (`10.0.0.0/16`) через `wagtail-db-sg`.
+* **Публічні підмережі (`10.0.1.0/24`, `10.0.2.0/24`, `10.0.3.0/24`):** Містять internet-facing AWS LoadBalancer і спільний NAT Gateway у трьох зонах доступності (`eu-central-1a`, `1b`, `1c`). Kubernetes обирає їх для Service типу `LoadBalancer` за тегом `kubernetes.io/role/elb=1`.
+* **Приватні підмережі (`10.0.4.0/24`, `10.0.5.0/24`, `10.0.6.0/24`):** Містять ENI control plane EKS і обидві групи вузлів. Вихідний трафік іде через спільний NAT Gateway. Група `general` (`t3.small`, min 3 / max 9, мітка `role=general`) виконує платформні та непродакшн-навантаження. Група `prod` (`t3.small`, min 2 / max 4, мітка `role=production`, taint `dedicated=production:NoSchedule`) виконує продакшн-поди Django. DaemonSet, які толерують будь-який taint, усе одно працюють на `prod`. Ті самі підмережі ізолюють Amazon RDS PostgreSQL 16 (`publicly_accessible = false`). Вхідний TCP на порт `5432` дозволений лише з CIDR VPC (`10.0.0.0/16`) через `wagtail-db-sg`.
 
 ### 3. Маршрутизація трафіку, висока доступність і TLS
 
