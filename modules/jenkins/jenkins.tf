@@ -66,6 +66,15 @@ resource "kubernetes_service_account_v1" "jenkins_sa" {
   }
 }
 
+# Не валить terraform validate: check виконується на plan і apply.
+# Без secrets.yaml Jenkins підніметься без пароля адміністратора і GitHub-токена.
+check "jenkins_secrets_file" {
+  assert {
+    condition     = fileexists("${path.module}/secrets.yaml")
+    error_message = "Немає modules/jenkins/secrets.yaml. Створіть його з secrets.yaml.example перед apply."
+  }
+}
+
 # 4. Helm-реліз Jenkins (об'єднує публічний values.yaml та локальний secrets.yaml)
 resource "helm_release" "jenkins" {
   name             = "jenkins"
@@ -75,12 +84,14 @@ resource "helm_release" "jenkins" {
   create_namespace = false
   timeout          = 600
 
-  values = [
+  # secrets.yaml у .gitignore. try() дозволяє terraform validate в чистому клоні.
+  # Без файлу Helm отримує лише values.yaml; перед apply файл треба створити з .example.
+  values = compact([
     templatefile("${path.module}/values.yaml", {
       ecr_repository_url = var.ecr_repository_url
     }),
-    file("${path.module}/secrets.yaml")
-  ]
+    try(file("${path.module}/secrets.yaml"), ""),
+  ])
 
   set {
     name  = "controller.ingress.hostName"

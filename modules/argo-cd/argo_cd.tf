@@ -127,7 +127,9 @@ resource "kubernetes_role_binding_v1" "ecr_token_refresher" {
   }
 }
 
-# Одноразовий запуск при terraform apply, щоб токен ECR був готовий одразу
+# Одноразовий запуск при terraform apply, щоб токен ECR був готовий одразу.
+# Без ttl_seconds_after_finished завершений Job лишається в кластері.
+# Інакше Kubernetes видаляє його, і кожен plan знову планує create.
 resource "kubernetes_job_v1" "ecr_token_init" {
   metadata {
     name      = "ecr-token-init"
@@ -135,7 +137,6 @@ resource "kubernetes_job_v1" "ecr_token_init" {
   }
 
   spec {
-    ttl_seconds_after_finished = 120
     template {
       metadata {}
       spec {
