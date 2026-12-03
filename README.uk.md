@@ -44,6 +44,7 @@ my-microservice-project/
 │   └── search/
 ├── scripts/                          # Скрипти експлуатації та автоматизації CI
 │   ├── cicd.sh                       # Допоміжний скрипт start/stop/status для навантажень Jenkins і Argo CD
+│   ├── cluster-pause.sh              # Пауза і відновлення кластера EKS без видалення
 │   ├── dev-staging.sh                # Допоміжний скрипт розгортання й керування середовищами dev і staging
 │   └── ci/                           # Модульні POSIX sh-скрипти, які виконують контейнери агента Jenkins
 │       ├── sast.sh                   # Запускає SAST-сканування Bandit і Semgrep і генерує JSON-звіти

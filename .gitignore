@@ -32,3 +32,7 @@ charts/**/*.tgz
 # --- Logs ---
 *.log
 logs/
+
+# Pause snapshot: live node-group sizes and Helm parameters, no passwords.
+scripts/.cluster-pause-state.json
+scripts/.cluster-pause-state.json.lock/

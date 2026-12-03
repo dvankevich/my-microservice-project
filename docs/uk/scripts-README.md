@@ -80,3 +80,54 @@ chmod +x scripts/dev-staging.sh
 | `start` | Повертає одну репліку для dev і staging. |
 | `start dev` / `start staging` | Запускає лише одне оточення. |
 | `status` | Показує Deployment продакшну, dev і staging і чи стоїть override `replicaCount`. |
+
+# Пауза всього кластера (`cluster-pause.sh`)
+
+`cicd.sh` і `dev-staging.sh` зупиняють лише частину кластера. `cluster-pause.sh` зупиняє весь кластер EKS без видалення і піднімає ті самі об'єкти назад.
+
+Він масштабує навантаження до `0`, ставить групам вузлів `general` і `prod` `minSize=0` і `desiredSize=0` і зупиняє RDS `wagtail-db`. Неймспейси, PVC, Service, LoadBalancer, Ingress, Secrets, Application Argo CD, самі групи вузлів, NAT і control plane EKS лишаються. `maxSize` не змінюється. Terraform не запускається. `desired_size` у `modules/eks/node.tf` і так ігнорується, тож скрипт викликає `aws eks update-nodegroup-config`, як це вже описано в README для пізньої зміни розміру.
+
+## Вимоги
+
+- Контекст `kubectl`: `arn:aws:eks:eu-central-1:250284066941:cluster/eks-cluster-demo`.
+- Облікові дані `aws` акаунта `250284066941`. Скрипт сам не ставить `AWS_PROFILE`. Потрібен `AWS_PROFILE=zd-admin`.
+- Регіон `eu-central-1`. Якщо `AWS_REGION` або регіон профілю інший, скрипт зупиняється.
+- `jq`.
+
+## Використання
+
+```bash
+chmod +x scripts/cluster-pause.sh
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh pause --dry-run
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh pause
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh status
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh resume
+```
+
+`pause` і `resume` просять ввести `eks-cluster-demo`. `--yes` пропускає це підтвердження. `--dry-run` лише читає AWS і Kubernetes.
+
+| Команда | Опис |
+| :--- | :--- |
+| `pause` | Зберігає знімок, масштабує навантаження до 0, ставить обом групам min=0 desired=0 і зупиняє RDS. |
+| `resume` | Відновлює групи вузлів, RDS, навантаження і Helm-параметри зі знімка. |
+| `status` | Показує вузли, розміри груп, статус RDS, репліки Django і чи є знімок. |
+
+## Що змінює `pause`
+
+Cluster Autoscaler масштабується до 0 першим. Інакше він додасть вузли, щойно з'являться поди `Pending`, і не опустить групу нижче `minSize`.
+
+Django керує Argo CD із `selfHeal`. Простий `kubectl scale` буде відкочено. Скрипт ставить Helm-параметр `replicaCount=0` на `django-app`, `django-app-dev` і `django-app-staging`. Продакшн додатково отримує `autoscaling.enabled=false`, бо HPA з `minReplicas: 2` знову підніме Deployment. Інші Helm-параметри, зокрема `POSTGRES_HOST` і публічні імена хостів, лишаються.
+
+Потім Argo CD масштабується до 0, щоб він не відтворив цей HPA. Далі йдуть Jenkins, моніторинг, ingress-nginx, cert-manager і metrics-server. `coredns` і `ebs-csi-controller` не чіпаються: без вузлів їхні поди стають `Pending` і сідають знову на `resume`. DaemonSet зникають разом із вузлами.
+
+Перший `pause` пише `scripts/.cluster-pause-state.json` (файл у gitignore). Повторний `pause` його не перезаписує, щоб збережені репліки не стали нулем. `resume` відновлює саме цей знімок. Dev або Jenkins, які вже були на 0, на 0 і лишаються. Без файла `resume` зупиняється і просить `--state PATH`. Типові значення з Terraform він не вигадує.
+
+## Що лишається платним
+
+Control plane EKS, NAT Gateway і його публічна IPv4-адреса, LoadBalancer ingress-nginx і продакшн Django, томи EBS, сховище RDS, S3 і ECR. LoadBalancer лишаються, щоб DNS-ім'я ELB не змінилось. Під час паузи сайти не відповідають.
+
+## Не робіть terraform apply під час паузи
+
+`lifecycle.ignore_changes` покриває лише `desired_size`. Наступний apply поверне `min_size` на 3 і 2. EKS тоді підніме групи вузлів щонайменше до цієї підлоги.
+
+RDS може запуститися сам через 7 днів. `status` попереджає, коли інстанс зупинений, і ще раз, коли знімку 6 днів або більше. Сертифікати Let's Encrypt не оновлюються, поки в ingress і cert-manager немає подів. `./scripts/cicd.sh start` під час паузи не повертає Django: групи вузлів лишаються на 0, а Helm-параметри тримають `replicaCount=0`. Для повного ввімкнення є `resume`.

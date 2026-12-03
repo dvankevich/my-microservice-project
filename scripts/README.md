@@ -80,3 +80,54 @@ chmod +x scripts/dev-staging.sh
 | `start` | Restores one replica for dev and staging. |
 | `start dev` / `start staging` | Starts only one environment. |
 | `status` | Shows the production, dev, and staging Deployments and whether a `replicaCount` override is set. |
+
+# Pausing the whole cluster (`cluster-pause.sh`)
+
+`cicd.sh` and `dev-staging.sh` stop only part of the cluster. `cluster-pause.sh` stops the whole EKS cluster without deleting it, and brings the same objects back.
+
+It scales workloads to `0`, sets node groups `general` and `prod` to `minSize=0` and `desiredSize=0`, and stops RDS `wagtail-db`. Namespaces, PVCs, Services, LoadBalancers, Ingress, Secrets, Argo CD Applications, the node groups, NAT, and the EKS control plane stay. `maxSize` is not changed. Terraform is not run. `desired_size` in `modules/eks/node.tf` is already ignored, so the script uses `aws eks update-nodegroup-config`, the same way a later size change is described in the README.
+
+## Requirements
+
+- `kubectl` context `arn:aws:eks:eu-central-1:250284066941:cluster/eks-cluster-demo`.
+- `aws` credentials for account `250284066941`. The script does not set `AWS_PROFILE`. Use `AWS_PROFILE=zd-admin`.
+- Region `eu-central-1`. If `AWS_REGION` or the profile region is something else, the script stops.
+- `jq`.
+
+## Usage
+
+```bash
+chmod +x scripts/cluster-pause.sh
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh pause --dry-run
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh pause
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh status
+AWS_PROFILE=zd-admin ./scripts/cluster-pause.sh resume
+```
+
+`pause` and `resume` ask you to type `eks-cluster-demo`. `--yes` skips that prompt. `--dry-run` only reads AWS and Kubernetes.
+
+| Command | Description |
+| :--- | :--- |
+| `pause` | Saves a snapshot, scales workloads to 0, sets both node groups to min=0 desired=0, and stops RDS. |
+| `resume` | Restores node groups, RDS, workloads, and Helm parameters from the snapshot. |
+| `status` | Shows nodes, node-group sizes, RDS status, Django replica counts, and whether a snapshot exists. |
+
+## What `pause` changes
+
+Cluster Autoscaler is scaled to 0 first. Otherwise it would add nodes again as soon as pods are `Pending`, and it will not go below `minSize`.
+
+Django is managed by Argo CD with `selfHeal`. A plain `kubectl scale` is reverted. The script sets Helm parameter `replicaCount=0` on `django-app`, `django-app-dev`, and `django-app-staging`. Production also gets `autoscaling.enabled=false`, because the HPA `minReplicas: 2` would raise the Deployment again. Other Helm parameters, including `POSTGRES_HOST` and the public host names, stay in place.
+
+Argo CD is then scaled to 0 so it cannot recreate that HPA. Jenkins, monitoring, ingress-nginx, cert-manager, and metrics-server follow. `coredns` and `ebs-csi-controller` are left alone: with no nodes their pods become `Pending` and schedule again on `resume`. DaemonSets disappear with the nodes.
+
+The first `pause` writes `scripts/.cluster-pause-state.json` (gitignored). A second `pause` does not overwrite it, so saved replica counts do not become 0. `resume` restores that snapshot. Dev or Jenkins that was already at 0 stays at 0. Without the file, `resume` stops and asks for `--state PATH`. It does not invent the Terraform defaults.
+
+## What keeps billing
+
+The EKS control plane, NAT Gateway and its public IPv4 address, the ingress-nginx and production Django LoadBalancers, EBS volumes, RDS storage, S3, and ECR. The LoadBalancers stay so the ELB DNS name does not change. Sites do not answer during the pause.
+
+## Do not apply Terraform during a pause
+
+`lifecycle.ignore_changes` covers `desired_size` only. The next apply sets `min_size` back to 3 and 2. EKS then raises the node groups to at least that floor.
+
+RDS may start itself after 7 days. `status` warns when the instance is stopped, and again when the snapshot is 6 days old or older. Let's Encrypt certificates are not renewed while ingress and cert-manager have no pods. `./scripts/cicd.sh start` during a pause does not bring Django back: the node groups stay at 0, and the Helm parameters keep `replicaCount=0`. Use `resume`.
