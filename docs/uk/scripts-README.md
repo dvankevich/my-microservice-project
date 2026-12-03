@@ -118,7 +118,7 @@ Cluster Autoscaler масштабується до 0 першим. Інакше 
 
 Django керує Argo CD із `selfHeal`. Простий `kubectl scale` буде відкочено. Скрипт ставить Helm-параметр `replicaCount=0` на `django-app`, `django-app-dev` і `django-app-staging`. Продакшн додатково отримує `autoscaling.enabled=false`, бо HPA з `minReplicas: 2` знову підніме Deployment. Інші Helm-параметри, зокрема `POSTGRES_HOST` і публічні імена хостів, лишаються.
 
-Потім Argo CD масштабується до 0, щоб він не відтворив цей HPA. Далі йдуть Jenkins, моніторинг, ingress-nginx, cert-manager і metrics-server. `coredns` і `ebs-csi-controller` не чіпаються: без вузлів їхні поди стають `Pending` і сідають знову на `resume`. DaemonSet зникають разом із вузлами.
+Потім Argo CD масштабується до 0, щоб він не відтворив цей HPA. Далі йдуть Jenkins, моніторинг, ingress-nginx, cert-manager і metrics-server. Кількість реплік `coredns` і `ebs-csi-controller` не змінюється. Їхні PodDisruptionBudget не відпускають останній под, і група Auto Scaling лишається в `Terminating:Wait`. Скрипт видаляє ці поди, щоб drain завершився. Deployment створює їх знову як `Pending`, і `resume` садить їх на вузли. DaemonSet зникають разом із вузлами.
 
 Перший `pause` пише `scripts/.cluster-pause-state.json` (файл у gitignore). Повторний `pause` його не перезаписує, щоб збережені репліки не стали нулем. `resume` відновлює саме цей знімок. Dev або Jenkins, які вже були на 0, на 0 і лишаються. Без файла `resume` зупиняється і просить `--state PATH`. Типові значення з Terraform він не вигадує.
 

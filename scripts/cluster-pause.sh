@@ -587,6 +587,28 @@ update_nodegroup() {
   pass "Updating node group ${name} to min=${min} max=${max} desired=${desired}."
 }
 
+# EKS drain uses the eviction API. coredns and ebs-csi-controller have a
+# PodDisruptionBudget of maxUnavailable=1. Once one replica is Pending, the
+# last Running pod has 0 allowed disruptions, the ASG stays in Terminating:Wait,
+# and the instance is not stopped. Deleting the pod bypasses that budget.
+# The Deployment replica count is unchanged, so resume schedules it again.
+release_drain_blockers() {
+  local rows ns name
+  rows=$(kubectl get pods -A -o json | jq -r '
+    .items[]
+    | select(.spec.nodeName != null)
+    | select((.metadata.ownerReferences // []) | all(.kind != "DaemonSet"))
+    | "\(.metadata.namespace) \(.metadata.name)"
+  ')
+  [[ -z "$rows" ]] && return 0
+  warn "PodDisruptionBudgets are holding the last non-DaemonSet pods. Deleting them so the node group can leave Terminating:Wait."
+  while read -r ns name; do
+    [[ -z "${ns:-}" ]] && continue
+    kubectl delete pod "$name" -n "$ns" --ignore-not-found --wait=false >/dev/null
+    pass "Deleted ${ns}/${name}. Its controller keeps the replica count."
+  done <<<"$rows"
+}
+
 wait_nodegroups_zero() {
   local deadline current g_status p_status g_desired p_desired nodes
   deadline=$((SECONDS + NODEGROUP_TIMEOUT))
@@ -599,6 +621,9 @@ wait_nodegroups_zero() {
     if [[ "$g_status" == "ACTIVE" && "$p_status" == "ACTIVE" && "$g_desired" == "0" && "$p_desired" == "0" && "$nodes" == "0" ]]; then
       pass "Both node groups are at desired 0 and no worker nodes remain."
       return 0
+    fi
+    if [[ "$g_desired" == "0" && "$p_desired" == "0" && "$nodes" != "0" ]]; then
+      release_drain_blockers
     fi
     log "Waiting for nodes to leave: nodes=${nodes} general=${g_status}/${g_desired} prod=${p_status}/${p_desired}"
     sleep 20
@@ -639,6 +664,24 @@ wait_nodegroups_restored() {
   return 1
 }
 
+# aws rds wait has db-instance-available, but not db-instance-stopped
+# (confirmed on AWS CLI 2.34). Poll the instance status instead.
+wait_rds_status() {
+  local target="$1"
+  local status deadline
+  deadline=$((SECONDS + NODEGROUP_TIMEOUT))
+  while (( SECONDS < deadline )); do
+    status=$(rds_status)
+    if [[ "$status" == "$target" ]]; then
+      return 0
+    fi
+    log "RDS ${RDS_ID} is ${status}. Waiting for ${target}."
+    sleep 20
+  done
+  warn "Timed out waiting for RDS ${RDS_ID} to become ${target}. Last status: $(rds_status)."
+  return 1
+}
+
 stop_rds() {
   local status deadline
   deadline=$((SECONDS + NODEGROUP_TIMEOUT))
@@ -656,13 +699,13 @@ stop_rds() {
         fi
         aws_cli rds stop-db-instance --db-instance-identifier "$RDS_ID" >/dev/null
         pass "Stop requested for RDS ${RDS_ID}."
-        aws_cli rds wait db-instance-stopped --db-instance-identifier "$RDS_ID"
+        wait_rds_status stopped
         pass "RDS ${RDS_ID} is stopped. AWS may start it again after 7 days."
         return 0
         ;;
       stopping)
         log "RDS ${RDS_ID} is already stopping."
-        aws_cli rds wait db-instance-stopped --db-instance-identifier "$RDS_ID"
+        wait_rds_status stopped
         pass "RDS ${RDS_ID} is stopped. AWS may start it again after 7 days."
         return 0
         ;;

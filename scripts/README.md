@@ -118,7 +118,7 @@ Cluster Autoscaler is scaled to 0 first. Otherwise it would add nodes again as s
 
 Django is managed by Argo CD with `selfHeal`. A plain `kubectl scale` is reverted. The script sets Helm parameter `replicaCount=0` on `django-app`, `django-app-dev`, and `django-app-staging`. Production also gets `autoscaling.enabled=false`, because the HPA `minReplicas: 2` would raise the Deployment again. Other Helm parameters, including `POSTGRES_HOST` and the public host names, stay in place.
 
-Argo CD is then scaled to 0 so it cannot recreate that HPA. Jenkins, monitoring, ingress-nginx, cert-manager, and metrics-server follow. `coredns` and `ebs-csi-controller` are left alone: with no nodes their pods become `Pending` and schedule again on `resume`. DaemonSets disappear with the nodes.
+Argo CD is then scaled to 0 so it cannot recreate that HPA. Jenkins, monitoring, ingress-nginx, cert-manager, and metrics-server follow. Replica counts of `coredns` and `ebs-csi-controller` stay as they are. Their PodDisruptionBudgets refuse to evict the last pod, which leaves the Auto Scaling group in `Terminating:Wait`. The script deletes those pods so the drain can finish. The Deployments recreate them as `Pending`, and `resume` schedules them again. DaemonSets disappear with the nodes.
 
 The first `pause` writes `scripts/.cluster-pause-state.json` (gitignored). A second `pause` does not overwrite it, so saved replica counts do not become 0. `resume` restores that snapshot. Dev or Jenkins that was already at 0 stays at 0. Without the file, `resume` stops and asks for `--state PATH`. It does not invent the Terraform defaults.
 
