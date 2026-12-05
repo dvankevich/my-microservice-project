@@ -1,4 +1,5 @@
 import os
+from django.utils.csp import CSP
 from .base import *
 
 from .s3 import apply_s3_media_storage
@@ -42,13 +43,37 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 apply_s3_media_storage(globals())
 
+# Content Security Policy (Django 6.1+), сумісна з адмінкою Wagtail та опціональним S3
+img_sources = [CSP.SELF, "data:", "blob:"]
+s3_domain = globals().get("AWS_S3_CUSTOM_DOMAIN")
+if s3_domain:
+    img_sources.append(f"https://{s3_domain}")
+
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    "img-src": img_sources,
+    "font-src": [CSP.SELF, "data:"],
+    "connect-src": [CSP.SELF],
+    "frame-ancestors": [CSP.SELF],
+    "form-action": [CSP.SELF],
+    "base-uri": [CSP.SELF],
+    "object-src": [CSP.NONE],
+}
+
+sec_idx = (
+    MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1
+    if "django.middleware.security.SecurityMiddleware" in MIDDLEWARE
+    else 0
+)
+
+if "django.middleware.csp.ContentSecurityPolicyMiddleware" not in MIDDLEWARE:
+    MIDDLEWARE.insert(sec_idx, "django.middleware.csp.ContentSecurityPolicyMiddleware")
+    sec_idx += 1
+
 # Роздача статичних файлів (/static/) через Gunicorn при DEBUG = False
 if "whitenoise.middleware.WhiteNoiseMiddleware" not in MIDDLEWARE:
-    sec_idx = (
-        MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1
-        if "django.middleware.security.SecurityMiddleware" in MIDDLEWARE
-        else 0
-    )
     MIDDLEWARE.insert(sec_idx, "whitenoise.middleware.WhiteNoiseMiddleware")
 
 STORAGES = {
@@ -59,3 +84,4 @@ STORAGES = {
 }
 
 WHITENOISE_USE_FINDERS = False
+WHITENOISE_ALLOW_ALL_ORIGINS = False
