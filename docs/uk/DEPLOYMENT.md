@@ -826,21 +826,89 @@ curl -I https://django-app.dvankevich.pp.ua
 
 ## Очищення
 
-Спочатку знищіть `Application` Argo CD і `module.argo_cd` (щоб фіналайзери Argo CD чисто прибрали керовані ресурси), видаліть Helm-реліз `django-app`, знищіть `module.monitoring`, `module.rds` і `module.jenkins` (разом із їхніми томами EBS `PersistentVolumeClaim`), і нарешті виконайте `terraform destroy`, щоб прибрати `cluster_addons` (включно з `metrics-server` і ELB `ingress-nginx`), EKS, ECR і VPC:
+Виконуйте команди з кореня репозиторію в цьому порядку. Один `terraform destroy` залишає фіналайзери Kubernetes, томи EBS, мережеві інтерфейси балансувальників або версії об'єктів S3 і зупиняється з помилкою.
+
+`module.eks` має лишатися, доки томи не зникнуть. Його аддон `aws-ebs-csi-driver` видаляє томи EBS Prometheus, Grafana і Jenkins, коли зникають їхні PersistentVolumeClaim. `module.vpc` має лишатися, доки AWS не довидалить балансувальники. Це займає одну–три хвилини після зникнення Service. Destroy, який перетинається з цим, падає з `DependencyViolation` на мережевих інтерфейсах.
+
+### 1. Видаліть Application в Argo CD
+
+`django-app`, `django-app-dev` і `django-app-staging` — це об'єкти `Application` в Argo CD, а не локальний Helm-реліз. `helm uninstall django-app` їх не знімає. Видаліть Application, поки контролер Argo CD ще працює. Фіналайзер `resources-finalizer.argocd.argoproj.io` тоді прибирає навантаження в `wagtail`, `wagtail-dev` і `wagtail-staging`, включно з продакшн-Service `django-app-django` (`type: LoadBalancer`). Якщо спочатку знищити `module.argo_cd`, контролер зникне раніше за ці об'єкти, фіналайзер залишиться, і видалення неймспейсів заблокується.
+
+`kubectl delete` чекає, доки Application зникнуть:
 
 ```
-terraform destroy -target=module.argo_cd
+kubectl delete applications --all -n argocd
+kubectl delete ns wagtail wagtail-dev wagtail-staging --ignore-not-found
 
-helm uninstall django-app -n wagtail
-kubectl delete pvc django-app-postgres-pvc -n wagtail --ignore-not-found
+```
 
-terraform destroy -target=module.monitoring
-kubectl delete pvc -n monitoring --all
+`postgres.enabled` дорівнює `false`, тож чарт не створює том Postgres у кластері.
 
-terraform destroy -target=module.rds
-terraform destroy -target=module.jenkins
-kubectl delete pvc -n jenkins --all
+### 2. Знищіть Argo CD, моніторинг, Jenkins і RDS
 
-terraform destroy
+Неймспейси `monitoring` і `jenkins` — це ресурси `kubernetes_namespace_v1`. Знищення модуля видаляє неймспейс разом з усім вмістом, включно з PersistentVolumeClaim. Зробіть це зараз, поки в `module.eks` ще працює `aws-ebs-csi-driver` і може видалити томи EBS в AWS. Команда `kubectl delete pvc` після зникнення неймспейсу вже нічого не видаляє.
+
+```
+terraform destroy \
+  -target=module.argo_cd \
+  -target=module.monitoring \
+  -target=module.jenkins \
+  -target=module.rds \
+  -auto-approve
+
+```
+
+### 3. Знищіть доповнення кластера і дочекайтеся балансувальників
+
+`module.cluster_addons` ставить `ingress-nginx`, `cert-manager`, `metrics-server` і cluster autoscaler. Service контролера ingress — це другий зовнішній балансувальник. Знищіть цей модуль окремим кроком і зачекайте, доки зникнуть PersistentVolume і балансувальники, перш ніж чіпати VPC. Перевірка також покриває продакшн-балансувальник, якщо AWS його ще не відпустила.
+
+```
+terraform destroy -target=module.cluster_addons -auto-approve
+
+kubectl get pv
+aws elb describe-load-balancers --region eu-central-1 --query 'LoadBalancerDescriptions[].LoadBalancerName'
+
+```
+
+Продовжуйте лише тоді, коли `kubectl get pv` не показує томів, а запит AWS не друкує імен. AWS може відпускати мережеві інтерфейси одну–три хвилини.
+
+### 4. Очистьте версії в медіа-бакетах Wagtail
+
+У `wagtail-media-lesson5`, `wagtail-media-lesson5-dev` і `wagtail-media-lesson5-staging` увімкнено версіонування і не задано `force_destroy`. Об'єкти в бакеті змушують `terraform destroy` впасти з `BucketNotEmpty`. `delete-objects` приймає щонайбільше 1000 ключів за виклик. Повторіть цикл, якщо бакет і далі показує версії.
+
+```
+for bucket in wagtail-media-lesson5 wagtail-media-lesson5-dev wagtail-media-lesson5-staging; do
+  OBJECTS=$(aws s3api list-object-versions --bucket "$bucket" --output json \
+    --query '{Objects: [Versions, DeleteMarkers][?@ != null][].{Key:Key,VersionId:VersionId}}' 2>/dev/null || true)
+  if echo "$OBJECTS" | grep -q '"Key"'; then
+    aws s3api delete-objects --bucket "$bucket" --delete "$OBJECTS" >/dev/null
+  fi
+done
+
+```
+
+### 5. Виключіть бакет стейту зі state і знищіть решту
+
+`module.s3_backend` керує бакетом `tfstate-bucket-lesson5`. У ньому лежить активний файл стану з `backend.tf`, тож Terraform не може видалити цей бакет під час `destroy`. Приберіть модуль зі state, а потім знищіть те, що лишилося: EKS, групи вузлів, ECR, медіа-бакети і VPC.
+
+```
+terraform state rm module.s3_backend
+terraform destroy -auto-approve
+
+```
+
+Бакет стейту лишається в AWS і далі зберігає стан. Наступний apply може знову ним користуватися.
+
+### 6. Видаліть бакет стейту (необов'язково)
+
+Виконуйте це лише тоді, коли `tfstate-bucket-lesson5` більше не потрібен, зокрема для майбутнього розгортання. Те саме обмеження в 1000 ключів діє і тут. Повторіть очищення версій, якщо бакет і далі їх показує.
+
+```
+OBJECTS=$(aws s3api list-object-versions --bucket tfstate-bucket-lesson5 --output json \
+  --query '{Objects: [Versions, DeleteMarkers][?@ != null][].{Key:Key,VersionId:VersionId}}')
+if echo "$OBJECTS" | grep -q '"Key"'; then
+  aws s3api delete-objects --bucket tfstate-bucket-lesson5 --delete "$OBJECTS" >/dev/null
+fi
+aws s3api delete-bucket --bucket tfstate-bucket-lesson5 --region eu-central-1
 
 ```
