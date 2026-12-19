@@ -36,7 +36,7 @@ bandit -r Django/ -c Django/pyproject.toml --severity-level medium --confidence-
 
 # Terraform (needs the existing .terraform/ from init)
 terraform validate
-terraform fmt -check -recursive   # currently FAILS: main.tf, module "argo_cd" alignment
+terraform fmt -check -recursive   # passing
 ```
 
 ## Traps

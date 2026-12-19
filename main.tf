@@ -103,14 +103,14 @@ module "jenkins" {
 
 # Підключаємо модуль Argo CD (GitOps CD)
 module "argo_cd" {
-  source             = "./modules/argo-cd"
-  cluster_name       = module.eks.eks_cluster_name
-  oidc_provider_arn  = module.eks.oidc_provider_arn
-  oidc_provider_url  = module.eks.oidc_provider_url
-  namespace          = "argocd"
-  argocd_host        = local.hosts.argocd
-  ecr_repository_url = module.ecr.repository_url
-  rds_endpoint       = module.rds.db_endpoint
+  source              = "./modules/argo-cd"
+  cluster_name        = module.eks.eks_cluster_name
+  oidc_provider_arn   = module.eks.oidc_provider_arn
+  oidc_provider_url   = module.eks.oidc_provider_url
+  namespace           = "argocd"
+  argocd_host         = local.hosts.argocd
+  ecr_repository_url  = module.ecr.repository_url
+  rds_endpoint        = module.rds.db_endpoint
   django_host         = local.hosts.django
   django_dev_host     = local.hosts.django_dev
   django_staging_host = local.hosts.django_staging
