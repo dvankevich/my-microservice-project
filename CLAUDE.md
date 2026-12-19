@@ -7,6 +7,7 @@ Teaching project: an AWS EKS GitOps platform (Terraform, Helm, Jenkins, Argo CD)
 - `PRD.md`: read before changing behaviour, scope, environments, the deploy flow, or anything that costs money in AWS; it holds the business rules and open questions.
 - `docs/DEPLOYMENT.md`: read before a fresh `terraform apply` or any change to bring-up order.
 - `scripts/README.md`: read before touching `scripts/cluster-pause.sh`, `cicd.sh`, `dev-staging.sh`.
+- `specs/`: read the feature's spec before working on a `ROADMAP.md` task that has one; it holds the agreed behaviour, edge cases and scope.
 - `ROADMAP.md`: read before picking the next task or when asked what is planned; it lists open tasks in priority order.
 
 ## Reuse before you write
