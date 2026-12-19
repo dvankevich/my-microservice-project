@@ -131,3 +131,39 @@ Control plane EKS, NAT Gateway і його публічна IPv4-адреса, L
 `lifecycle.ignore_changes` покриває лише `desired_size`. Наступний apply поверне `min_size` на 3 і 2. EKS тоді підніме групи вузлів щонайменше до цієї підлоги.
 
 RDS може запуститися сам через 7 днів. `status` попереджає, коли інстанс зупинений, і ще раз, коли знімку 6 днів або більше. Сертифікати Let's Encrypt не оновлюються, поки в ingress і cert-manager немає подів. `./scripts/cicd.sh start` під час паузи не повертає Django: групи вузлів лишаються на 0, а Helm-параметри тримають `replicaCount=0`. Для повного ввімкнення є `resume`.
+
+# Розгортання на порожньому акаунті (`bring-up.sh`)
+
+На порожньому акаунті звичайний `terraform plan` падає: провайдери Kubernetes і Helm читають кластер, якого ще немає. `bring-up.sh` піднімає стек явними фазами і між ними зупиняється на ручні DNS-записи. Повна процедура, з імпортом бакета стану, — у [`docs/uk/DEPLOYMENT.md`](DEPLOYMENT.md#розгортання-на-порожньому-акаунті).
+
+## Вимоги
+
+- `terraform` після `terraform init`, `jq`, `dig` і `aws` з тими самими обліковими даними AWS і регіоном, що й у Terraform.
+- `modules/jenkins/secrets.yaml` і `charts/django-app/secrets.yaml`, створені з файлів `.example`.
+
+## Використання
+
+```bash
+./scripts/bring-up.sh aws
+./scripts/bring-up.sh addons
+# створіть DNS-записи, які виведе скрипт
+./scripts/bring-up.sh dns-check
+./scripts/bring-up.sh rest
+```
+
+| Команда | Опис |
+| :--- | :--- |
+| `aws` | Фаза 1: VPC, ECR, EKS, RDS і медіа-бакети (`terraform apply -target`). |
+| `addons` | Фаза 2: ingress-nginx і його load balancer, cert-manager, metrics-server, cluster-autoscaler (`terraform apply -target`), потім DNS-записи, які треба створити. |
+| `dns-check` | Фаза 3: перевіряє, що кожне публічне ім'я, крім `prometheus`, резолвиться на ingress load balancer. Нічого не застосовує. |
+| `rest` | Фаза 4: перевіряє DNS, потім запускає звичайний повний `terraform apply`. |
+| `--plan-only` | Запускає `terraform plan` замість `apply`; пропускає перевірки паузи та DNS. |
+| `--skip-dns-check` | Лише для `rest`: стартує без перевірки DNS. |
+
+## Як це працює
+
+- **Порядок:** кожна фаза шукає в стані Terraform те, що їй потрібно (кластер для `addons`, cert-manager і hostname load balancer для `dns-check` і `rest`), інакше називає фазу, яку треба запустити спочатку. `aws` відмовляється робити apply, поки бакет стану не імпортовано.
+- **Перевірка DNS:** ім'я проходить, коли його ланцюжок `CNAME` закінчується на hostname load balancer (регістр і крапка в кінці не враховуються). Ім'я з простими `A`-записами проходить, коли всі його адреси належать load balancer. Адреси `CNAME` не порівнюються, бо адреси ELB змінюються і кешуються окремо. Ім'я, що не пройшло, виводиться разом з тим, куди воно резолвиться зараз.
+- **Пауза кластера:** фаза, яка робить apply, не стартує, поки існує `scripts/.cluster-pause-state.json` або node group `general` має `minSize=0`, бо apply скасував би паузу. Спершу виконайте `./scripts/cluster-pause.sh resume`.
+- **Повторний запуск:** будь-яку фазу можна запустити ще раз. Terraform створить те, чого бракує; відкату немає.
+- Після `rest` користуйтеся звичайними `terraform plan` і `terraform apply`. Вони попереджають, але не падають, коли публічне ім'я не є `CNAME` на load balancer, зокрема й для імен з правильними `A`-записами.

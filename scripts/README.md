@@ -131,3 +131,39 @@ The EKS control plane, NAT Gateway and its public IPv4 address, the ingress-ngin
 `lifecycle.ignore_changes` covers `desired_size` only. The next apply sets `min_size` back to 3 and 2. EKS then raises the node groups to at least that floor.
 
 RDS may start itself after 7 days. `status` warns when the instance is stopped, and again when the snapshot is 6 days old or older. Let's Encrypt certificates are not renewed while ingress and cert-manager have no pods. `./scripts/cicd.sh start` during a pause does not bring Django back: the node groups stay at 0, and the Helm parameters keep `replicaCount=0`. Use `resume`.
+
+# Bring-up on an empty account (`bring-up.sh`)
+
+On an empty account a plain `terraform plan` fails: the Kubernetes and Helm providers read a cluster that does not exist yet. `bring-up.sh` brings the stack up in explicit phases and stops for the manual DNS records in between. The full procedure, including the state bucket import, is in [`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md#bring-up-on-an-empty-account).
+
+## Requirements
+
+- `terraform` after `terraform init`, `jq`, `dig`, and `aws`, with the same AWS credentials and region as Terraform.
+- `modules/jenkins/secrets.yaml` and `charts/django-app/secrets.yaml` created from their `.example` files.
+
+## Usage
+
+```bash
+./scripts/bring-up.sh aws
+./scripts/bring-up.sh addons
+# create the DNS records the script prints
+./scripts/bring-up.sh dns-check
+./scripts/bring-up.sh rest
+```
+
+| Command | Description |
+| :--- | :--- |
+| `aws` | Phase 1: VPC, ECR, EKS, RDS, and media buckets (`terraform apply -target`). |
+| `addons` | Phase 2: ingress-nginx and its load balancer, cert-manager, metrics-server, cluster-autoscaler (`terraform apply -target`), then the DNS records to create. |
+| `dns-check` | Phase 3: checks that every public host except `prometheus` resolves to the ingress load balancer. Applies nothing. |
+| `rest` | Phase 4: checks DNS, then runs a plain full `terraform apply`. |
+| `--plan-only` | Runs `terraform plan` instead of `apply`; skips the pause and DNS checks. |
+| `--skip-dns-check` | `rest` only: starts without the DNS check. |
+
+## How it behaves
+
+- **Order:** each phase checks the Terraform state for what it needs (the cluster for `addons`, cert-manager and the load balancer hostname for `dns-check` and `rest`) and otherwise names the phase to run first. `aws` refuses to apply until the state bucket is imported.
+- **DNS check:** a name passes when its `CNAME` chain ends at the load balancer hostname (case and a trailing dot are ignored). A name with plain `A` records passes when all its addresses belong to the load balancer. Addresses of a `CNAME` are not compared, because ELB addresses rotate and are cached separately. A failing name is listed with what it resolves to now.
+- **Cluster pause:** a phase that applies does not start while `scripts/.cluster-pause-state.json` exists or node group `general` has `minSize=0`, because an apply would undo the pause. Run `./scripts/cluster-pause.sh resume` first.
+- **Reruns:** any phase can be run again. Terraform creates what is missing; nothing is rolled back.
+- Once `rest` is done, use plain `terraform plan` and `terraform apply`. They warn, without failing, when a public host is not a `CNAME` to the load balancer, including hosts with correct `A` records.

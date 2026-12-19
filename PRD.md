@@ -24,7 +24,7 @@ Confirmed by the author:
 3. Hard-coded AWS account ID, region, role ARNs and hostnames are an accepted simplification, not bugs.
 4. The author may push straight to `main`. There is no review gate and no promotion approval.
 5. The cluster is paused (`scripts/cluster-pause.sh`) whenever the author is not working with dev or staging.
-6. DNS records are managed by hand at the domain registrar. Infrastructure bring-up must include a pause after the ingress load balancer exists, so the author can point the CNAMEs at it before certificates are issued and hosts are checked.
+6. DNS records are managed by hand at the domain registrar. Infrastructure bring-up must include a pause after the ingress load balancer exists, so the author can point the CNAMEs at it before certificates are issued and hosts are checked. On an empty account the pause is an explicit phase of `scripts/bring-up.sh` (`aws`, `addons`, DNS, `rest`): it prints the records to create, and the next phase starts only when every public host resolves to the load balancer, unless the author skips the check with a flag. On a deployed stack, plain `terraform plan`/`apply` only warn about such hosts.
 7. No tool is mandatory; any part of the stack may be replaced.
 
 Taken from the code (see the evidence list at the end):
@@ -48,7 +48,6 @@ Taken from the code (see the evidence list at the end):
 3. What must stay unchanged: the module layout, Jenkins, Argo CD? "No tool is mandatory" leaves the structure open.
 4. Is the project assessed by anyone else (an instructor or reviewer)? If so, what do they check?
 5. Media buckets: should they become private (signed URLs or CloudFront), and must images stay public while documents become private?
-6. Should the manual DNS pause become an explicit step (a two-phase apply, or a script that waits for DNS), or does a documented manual step suffice?
 
 ## Rules taken from code: evidence
 

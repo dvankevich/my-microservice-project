@@ -6,7 +6,7 @@ Teaching project: an AWS EKS GitOps platform (Terraform, Helm, Jenkins, Argo CD)
 
 - `PRD.md`: read before changing behaviour, scope, environments, the deploy flow, or anything that costs money in AWS; it holds the business rules and open questions.
 - `docs/DEPLOYMENT.md`: read before a fresh `terraform apply` or any change to bring-up order.
-- `scripts/README.md`: read before touching `scripts/cluster-pause.sh`, `cicd.sh`, `dev-staging.sh`.
+- `scripts/README.md`: read before touching `scripts/cluster-pause.sh`, `cicd.sh`, `dev-staging.sh`, `bring-up.sh`.
 - `specs/`: read the feature's spec before working on a `ROADMAP.md` task that has one; it holds the agreed behaviour, edge cases and scope.
 - `ROADMAP.md`: read before picking the next task or when asked what is planned; it lists open tasks in priority order.
 
@@ -43,7 +43,7 @@ terraform fmt -check -recursive   # passing
 ## Traps
 
 - **DNS is manual.** Records are created by hand (CNAME to `terraform output -raw ingress_elb_hostname`); there is no Route53. A fresh bring-up must stop after the ingress LB exists and wait for DNS before cert-manager issues certificates and before checking hosts. Any automation of bring-up must keep that pause.
-- Fresh cluster: cert-manager CRDs must exist before a full plan; do the targeted apply in `docs/DEPLOYMENT.md` first.
+- Empty account: a plain full plan fails (no cluster, no cert-manager CRDs). Bring-up goes through the phases of `scripts/bring-up.sh` (`docs/DEPLOYMENT.md`); the state bucket is created and imported by hand first.
 - `terraform apply` during a cluster pause restores node-group min sizes and undoes the pause. Check `scripts/cluster-pause.sh status` first.
 - All three Argo Applications read the chart from `main`; a chart change reaches dev, staging and prod together.
 - Image tags drive deploys: `N` (prod), `dev-N`, `staging-N`, set in `Django/Jenkinsfile` and matched by Image Updater regexes. Image Updater writes tags into the Application, never into Git.

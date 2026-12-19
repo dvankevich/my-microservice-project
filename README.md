@@ -43,6 +43,7 @@ my-microservice-project/
 │   ├── nginx/
 │   └── search/
 ├── scripts/                          # Operational and CI automation scripts
+│   ├── bring-up.sh                   # Phased bring-up on an empty account, with the DNS pause
 │   ├── cicd.sh                       # Start/stop/status helper for Jenkins and Argo CD workloads
 │   ├── cluster-pause.sh              # Pause and resume the EKS cluster without deleting it
 │   ├── dev-staging.sh                # Helper for provisioning/managing dev and staging environments
@@ -302,7 +303,7 @@ Provisions a reusable managed relational database layer in AWS capable of deploy
 
 ## Quick start
 
-`terraform apply` from the repository root installs Jenkins, Argo CD, and the monitoring stack. The full order (image bootstrap, DNS, RDS, pipelines, and cleanup) is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In Ukrainian: [`docs/uk/DEPLOYMENT.md`](docs/uk/DEPLOYMENT.md) and [README українською](README.uk.md#швидкий-старт-і-перевірка).
+On an already deployed stack, `terraform apply` from the repository root installs or updates Jenkins, Argo CD, and the monitoring stack. The full order (image bootstrap, DNS, RDS, pipelines, and cleanup) is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In Ukrainian: [`docs/uk/DEPLOYMENT.md`](docs/uk/DEPLOYMENT.md) and [README українською](README.uk.md#швидкий-старт-і-перевірка).
 
 ```
 AWS_PROFILE=zd-admin terraform init
@@ -310,7 +311,7 @@ AWS_PROFILE=zd-admin terraform plan
 AWS_PROFILE=zd-admin terraform apply
 ```
 
-On a brand-new cluster, create cert-manager before the ClusterIssuer. That targeted apply is in the deployment guide.
+On an empty account, a plain `terraform plan` fails because the cluster does not exist yet. Create and import the state bucket, then bring the stack up in phases with `./scripts/bring-up.sh aws`, `addons`, the manual DNS records, and `rest`, as the deployment guide describes.
 
 Confirm the three namespaces:
 

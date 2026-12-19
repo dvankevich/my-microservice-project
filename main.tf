@@ -68,6 +68,19 @@ locals {
     prometheus     = "${var.host_prefixes.prometheus}.${var.domain}"
   }
   acme_email = "${var.acme_account}@${var.domain}"
+
+  # Імена, для яких автор вручну створює DNS-записи на ingress LB (prometheus назовні не публікується)
+  dns_hosts = { for name, host in local.hosts : name => host if name != "prometheus" }
+}
+
+# Перевірка DNS у звичайних plan/apply: лише попередження, apply не блокує.
+# Поки ім'я LB невідоме (порожній акаунт), перевірка не виконується.
+module "dns_check" {
+  source   = "./modules/dns-check"
+  for_each = local.dns_hosts
+
+  host             = each.value
+  ingress_hostname = module.cluster_addons.ingress_elb_hostname
 }
 
 # Підключаємо кластерні аддони (Multi-AZ ingress-nginx + cert-manager + ClusterIssuer)

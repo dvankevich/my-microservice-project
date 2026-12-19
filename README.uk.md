@@ -43,6 +43,7 @@ my-microservice-project/
 │   ├── nginx/
 │   └── search/
 ├── scripts/                          # Скрипти експлуатації та автоматизації CI
+│   ├── bring-up.sh                   # Розгортання фазами на порожньому акаунті, з паузою на DNS
 │   ├── cicd.sh                       # Допоміжний скрипт start/stop/status для навантажень Jenkins і Argo CD
 │   ├── cluster-pause.sh              # Пауза і відновлення кластера EKS без видалення
 │   ├── dev-staging.sh                # Допоміжний скрипт розгортання й керування середовищами dev і staging
@@ -302,7 +303,7 @@ my-microservice-project/
 
 ## Швидкий старт і перевірка
 
-`terraform apply` з кореня репозиторію ставить Jenkins, Argo CD і моніторинг. Повний порядок (образ, DNS, RDS, пайплайни й очищення) лежить у [`docs/uk/DEPLOYMENT.md`](docs/uk/DEPLOYMENT.md). Англійською: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+На вже розгорнутому стеку `terraform apply` з кореня репозиторію ставить або оновлює Jenkins, Argo CD і моніторинг. Повний порядок (образ, DNS, RDS, пайплайни й очищення) лежить у [`docs/uk/DEPLOYMENT.md`](docs/uk/DEPLOYMENT.md). Англійською: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ```
 AWS_PROFILE=zd-admin terraform init
@@ -310,7 +311,7 @@ AWS_PROFILE=zd-admin terraform plan
 AWS_PROFILE=zd-admin terraform apply
 ```
 
-На новому кластері спочатку створіть cert-manager, і лише потім ClusterIssuer. Цей цільовий apply описаний у посібнику з розгортання.
+На порожньому акаунті звичайний `terraform plan` падає, бо кластера ще немає. Створіть та імпортуйте бакет стану, а потім піднімайте стек фазами: `./scripts/bring-up.sh aws`, `addons`, ручні DNS-записи і `rest`, як описано в посібнику з розгортання.
 
 Перевірте три неймспейси:
 

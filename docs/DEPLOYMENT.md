@@ -15,32 +15,52 @@ cd my-microservice-project
 
 ### Initialize
 
-Download providers, initialize modules, and configure the remote state backend:
+On an empty account, create the S3 state bucket by hand first: `backend.tf` stores the state in it, so `terraform init` cannot create it. Then download providers, initialize modules, and configure the remote state backend:
 
 ```
+aws s3api create-bucket --bucket tfstate-bucket-lesson5 --region eu-central-1 \
+  --create-bucket-configuration LocationConstraint=eu-central-1
 terraform init
 
 ```
 
-### Plan
+#### Import the state bucket
 
-Ensure `modules/jenkins/secrets.yaml` and `charts/django-app/secrets.yaml` have been created from their `.example` templates, then preview the execution plan:
+`module.s3_backend` declares the same bucket. Import it once after the first `terraform init`, or the final bring-up phase fails trying to create it. Versioning, ownership controls, and the public access block are then created on it by the final phase:
+
+```
+terraform import module.s3_backend.aws_s3_bucket.terraform_state tfstate-bucket-lesson5
+
+```
+
+### Bring-up on an empty account
+
+Ensure `modules/jenkins/secrets.yaml` and `charts/django-app/secrets.yaml` have been created from their `.example` templates. A plain `terraform plan` cannot run on an empty account: the Kubernetes and Helm providers read a cluster that does not exist yet, and the ClusterIssuer needs the cert-manager CRD at plan time. Bring the stack up in phases with `scripts/bring-up.sh`, in this order:
+
+| Phase | Command | What it does |
+| :--- | :--- | :--- |
+| 1 | `./scripts/bring-up.sh aws` | VPC, ECR, EKS, RDS, and media buckets (`terraform apply -target`). |
+| 2 | `./scripts/bring-up.sh addons` | ingress-nginx and its load balancer, cert-manager, metrics-server, cluster-autoscaler (`terraform apply -target`). Then prints the DNS records to create. |
+| 3 | (you) create the DNS records; `./scripts/bring-up.sh dns-check` | Checks that every public host resolves to the ingress load balancer. |
+| 4 | `./scripts/bring-up.sh rest` | Checks DNS, then runs a plain full `terraform apply`: ClusterIssuer and certificates, Jenkins, Argo CD, monitoring, and everything else. |
+
+* Each `apply` shows the plan and asks for confirmation, as `terraform apply` does. `--plan-only` runs `terraform plan` instead and skips the pause and DNS checks.
+* **DNS pause:** after phase 2 the script prints the load balancer hostname, a `CNAME` for every name in `terraform output app_hosts` except `prometheus`, the `dig` command for each, and the command for the next phase. A name passes the check when its `CNAME` chain ends at the load balancer hostname; a name with plain `A` records passes when all its addresses belong to the load balancer. `rest` does not start until every name passes; `--skip-dns-check` skips the check, for example to test through port-forward without DNS.
+* **Order:** a phase run before the phase it needs (for example, `rest` with no cluster) does not start and names the phase to run first. `aws` refuses to apply until the state bucket is imported.
+* **Reruns:** any phase can be run again; it creates what is missing and leaves the rest. Nothing is rolled back automatically.
+* **Cluster pause:** a phase that applies does not start while the cluster is paused (`scripts/.cluster-pause-state.json` exists, or node group `general` has `minSize=0`). Run `scripts/cluster-pause.sh resume` first.
+
+### Day-to-day changes
+
+Once the stack is up, use plain Terraform; one command plans or applies AWS and the cluster together:
 
 ```
 terraform plan
-
-```
-
-### Apply
-
-Provision or update the infrastructure in AWS:
-
-```
 terraform apply
 
 ```
 
-*(Note: When provisioning a brand-new cluster from scratch, `kubernetes_manifest` in `module.cluster_addons` requires the `cert-manager.io/v1` CRD to exist before planning. Deploy core AWS resources and `cert-manager` first via `terraform apply -target=module.vpc -target=module.ecr -target=module.eks -target=module.rds -target=module.cluster_addons.helm_release.cert_manager`, prepare `modules/jenkins/secrets.yaml`, and then run `terraform apply` to finish deploying `module.cluster_addons`, `module.jenkins`, `module.argo_cd`, and `module.monitoring`.)*
+Plain `plan` and `apply` warn, without failing, when a public host is not a `CNAME` to the ingress load balancer (Terraform `check` blocks in `modules/dns-check`). They compare the `CNAME` target only, so a host with correct `A` records also gets this warning; `./scripts/bring-up.sh dns-check` checks `A` records properly.
 
 ## Build and Push Django Docker Image to ECR (Manual Bootstrap)
 
@@ -123,7 +143,7 @@ terraform output -raw ingress_elb_hostname
 
 ```
 
-Public names are `terraform output app_hosts`, built from `var.domain` and `var.host_prefixes`. Create a `CNAME` for each name except `prometheus` to `ingress_elb_hostname`. The steps below use the default `django-app.dvankevich.pp.ua`.
+Public names are `terraform output app_hosts`, built from `var.domain` and `var.host_prefixes`. Create a `CNAME` for each name except `prometheus` to `ingress_elb_hostname`. The steps below use the default `django-app.dvankevich.pp.ua`. On a fresh bring-up, `./scripts/bring-up.sh addons` prints this list, and `./scripts/bring-up.sh dns-check` checks it.
 
 Configure DNS for your application domain (`django-app.dvankevich.pp.ua`):
 

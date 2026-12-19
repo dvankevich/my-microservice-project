@@ -15,32 +15,52 @@ cd my-microservice-project
 
 ### Ініціалізація
 
-Завантажте провайдери, ініціалізуйте модулі та налаштуйте віддалений бекенд стану:
+На порожньому акаунті спершу вручну створіть S3-бакет для стану: `backend.tf` зберігає стан у ньому, тож `terraform init` створити його не може. Потім завантажте провайдери, ініціалізуйте модулі та налаштуйте віддалений бекенд стану:
 
 ```
+aws s3api create-bucket --bucket tfstate-bucket-lesson5 --region eu-central-1 \
+  --create-bucket-configuration LocationConstraint=eu-central-1
 terraform init
 
 ```
 
-### План
+#### Імпорт бакета стану
 
-Переконайтеся, що `modules/jenkins/secrets.yaml` і `charts/django-app/secrets.yaml` створені з шаблонів `.example`, потім перегляньте план виконання:
+`module.s3_backend` оголошує той самий бакет. Імпортуйте його один раз після першого `terraform init`, інакше остання фаза розгортання впаде, намагаючись його створити. Versioning, ownership controls і public access block для нього створить остання фаза:
+
+```
+terraform import module.s3_backend.aws_s3_bucket.terraform_state tfstate-bucket-lesson5
+
+```
+
+### Розгортання на порожньому акаунті
+
+Переконайтеся, що `modules/jenkins/secrets.yaml` і `charts/django-app/secrets.yaml` створені з шаблонів `.example`. Звичайний `terraform plan` на порожньому акаунті не працює: провайдери Kubernetes і Helm читають кластер, якого ще немає, а ClusterIssuer потребує CRD cert-manager уже під час планування. Розгортайте стек фазами через `scripts/bring-up.sh` у такому порядку:
+
+| Фаза | Команда | Що робить |
+| :--- | :--- | :--- |
+| 1 | `./scripts/bring-up.sh aws` | VPC, ECR, EKS, RDS і медіа-бакети (`terraform apply -target`). |
+| 2 | `./scripts/bring-up.sh addons` | ingress-nginx і його load balancer, cert-manager, metrics-server, cluster-autoscaler (`terraform apply -target`). Потім виводить DNS-записи, які треба створити. |
+| 3 | (ви) створіть DNS-записи; `./scripts/bring-up.sh dns-check` | Перевіряє, що кожне публічне ім'я резолвиться на ingress load balancer. |
+| 4 | `./scripts/bring-up.sh rest` | Перевіряє DNS, потім запускає звичайний повний `terraform apply`: ClusterIssuer і сертифікати, Jenkins, Argo CD, моніторинг і решту. |
+
+* Кожен `apply` показує план і просить підтвердження, як `terraform apply`. `--plan-only` запускає `terraform plan` замість apply і пропускає перевірки паузи та DNS.
+* **Пауза на DNS:** після фази 2 скрипт виводить hostname load balancer, `CNAME` для кожного імені з `terraform output app_hosts`, крім `prometheus`, команду `dig` для кожного і команду наступної фази. Ім'я проходить перевірку, коли його ланцюжок `CNAME` закінчується на hostname load balancer; ім'я з простими `A`-записами проходить, коли всі його адреси належать load balancer. `rest` не стартує, поки не пройдуть усі імена; `--skip-dns-check` пропускає перевірку, наприклад щоб перевіряти через port-forward без DNS.
+* **Порядок:** фаза, запущена раніше за ту, від якої вона залежить (наприклад, `rest` без кластера), не стартує і називає фазу, яку треба запустити спочатку. `aws` відмовляється робити apply, поки бакет стану не імпортовано.
+* **Повторний запуск:** будь-яку фазу можна запустити ще раз; вона створює те, чого бракує, і не чіпає решту. Автоматичного відкату немає.
+* **Пауза кластера:** фаза, яка робить apply, не стартує, поки кластер на паузі (існує `scripts/.cluster-pause-state.json` або node group `general` має `minSize=0`). Спершу виконайте `scripts/cluster-pause.sh resume`.
+
+### Щоденні зміни
+
+Коли стек піднято, користуйтеся звичайним Terraform; одна команда планує або застосовує AWS і кластер разом:
 
 ```
 terraform plan
-
-```
-
-### Застосування
-
-Створіть або оновіть інфраструктуру в AWS:
-
-```
 terraform apply
 
 ```
 
-*(Примітка: під час розгортання абсолютно нового кластера з нуля `kubernetes_manifest` у `module.cluster_addons` вимагає, щоб CRD `cert-manager.io/v1` існував до планування. Спочатку розгорніть базові ресурси AWS і `cert-manager` через `terraform apply -target=module.vpc -target=module.ecr -target=module.eks -target=module.rds -target=module.cluster_addons.helm_release.cert_manager`, підготуйте `modules/jenkins/secrets.yaml`, а потім виконайте `terraform apply`, щоб завершити розгортання `module.cluster_addons`, `module.jenkins`, `module.argo_cd` і `module.monitoring`.)*
+Звичайні `plan` і `apply` попереджають, але не падають, коли публічне ім'я не є `CNAME` на ingress load balancer (блоки Terraform `check` у `modules/dns-check`). Вони порівнюють лише ціль `CNAME`, тож ім'я з правильними `A`-записами теж отримає це попередження; `./scripts/bring-up.sh dns-check` перевіряє `A`-записи як слід.
 
 ## Збірка та push образу Docker Django в ECR (ручний bootstrap)
 
@@ -123,7 +143,7 @@ terraform output -raw ingress_elb_hostname
 
 ```
 
-Публічні імена — це `terraform output app_hosts`, зібрані з `var.domain` і `var.host_prefixes`. Створіть `CNAME` для кожного імені, крім `prometheus`, на `ingress_elb_hostname`. Кроки нижче використовують default `django-app.dvankevich.pp.ua`.
+Публічні імена — це `terraform output app_hosts`, зібрані з `var.domain` і `var.host_prefixes`. Створіть `CNAME` для кожного імені, крім `prometheus`, на `ingress_elb_hostname`. Кроки нижче використовують default `django-app.dvankevich.pp.ua`. Під час розгортання з нуля `./scripts/bring-up.sh addons` виводить цей список, а `./scripts/bring-up.sh dns-check` його перевіряє.
 
 Налаштуйте DNS для домену застосунку (`django-app.dvankevich.pp.ua`):
 
