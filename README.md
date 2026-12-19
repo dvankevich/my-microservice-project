@@ -296,6 +296,8 @@ Provisions a reusable managed relational database layer in AWS capable of deploy
 
 * **Shared Network & Security Isolation (`shared.tf`)**: Automatically creates an `aws_db_subnet_group` (selecting private subnets when `publicly_accessible = false` or public subnets when `true`) and an `aws_security_group` restricting database port ingress to `allowed_cidr_blocks` (defaulting to the VPC CIDR `10.0.0.0/16`). `egress = []` removes the default allow-all egress. The group is stateful, so replies to allowed inbound connections still pass, and the instance opens no connections of its own.
 
+* **Encryption at Rest**: Storage, automated backups, and snapshots are encrypted (`storage_encrypted = true`) with the free AWS-managed key `aws/rds` in both modes.
+
 * **Dynamic Engine Tuning**: Applies custom database parameters (`max_connections`, `log_statement`, `work_mem`, etc.) via a `dynamic "parameter"` block and exports unified `db_endpoint`, `db_reader_endpoint`, and `db_port` outputs regardless of the underlying engine mode.
 
 ## Quick start

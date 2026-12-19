@@ -319,7 +319,7 @@ kubectl get pods -n ingress-nginx -o wide
 
 ## Deploy Managed Database (AWS RDS / Aurora)
 
-The reusable `./modules/rds` Terraform module abstracts database provisioning behind a single `use_aurora` boolean switch, automatically creating the `aws_db_subnet_group`, `aws_security_group`, and engine-specific parameter group (`aws_db_parameter_group` or `aws_rds_cluster_parameter_group`).
+The reusable `./modules/rds` Terraform module abstracts database provisioning behind a single `use_aurora` boolean switch, automatically creating the `aws_db_subnet_group`, `aws_security_group`, and engine-specific parameter group (`aws_db_parameter_group` or `aws_rds_cluster_parameter_group`). Storage is always encrypted at rest (`storage_encrypted = true`) with the free AWS-managed key `aws/rds`, in both modes.
 
 ### 1. Module Usage Example (`main.tf`)
 

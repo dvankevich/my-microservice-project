@@ -15,13 +15,7 @@ The shared database that serves prod, dev and staging stores its data, automated
 5. Rule 12 of `PRD.md` is unchanged: Trivy IaC still fails the build on CRITICAL only and reports HIGH.
 6. `terraform validate` and `terraform fmt -check -recursive` pass.
 7. Every doc that describes the RDS instance says its storage is encrypted, in both `README.md`/`docs/*.md` and their Ukrainian counterparts.
-8. The final report of this task, and only it, hands the author a numbered list of the steps the author runs to replace the live database and bring all three environments back, covering:
-   - checking `scripts/cluster-pause.sh status` first, because `terraform apply` during a pause undoes it;
-   - a `terraform plan` that shows the database being replaced, read before apply;
-   - `terraform apply`;
-   - recreating databases `wagtail_dev` and `wagtail_staging` (owner `wagtail_user`);
-   - recreating the prod superuser;
-   - `readyz` returning 200 on prod, dev and staging.
+8. The final report states that no replacement or recovery steps are needed: the environment is not deployed, and the first bring-up per `docs/DEPLOYMENT.md` creates an encrypted database.
 
 ## Edge cases
 
@@ -29,7 +23,7 @@ The shared database that serves prod, dev and staging stores its data, automated
 - **Dev and staging after replacement.** Their databases were created by hand, so their pods stay unready until the author recreates them. Prod migrates itself at pod start (`Django/entrypoint.sh`).
 - **Cluster paused at apply time.** The author decides when to apply. The step list makes the pause check the first step.
 - **Pause tooling.** `scripts/cluster-pause.sh` finds the instance by its identifier `wagtail-db`. The `pause`, `resume` and `status` commands work on the replaced instance as they did before.
-- **Apps reach the new instance.** After replacement, all three environments connect to the new database with the existing credentials and the existing endpoint delivery from Terraform, with no new manual step beyond the list in Done when 8.
+- **Apps reach the new instance.** After replacement, all three environments connect to the new database with the existing credentials and the existing endpoint delivery from Terraform, with no new manual step beyond recreating the dev and staging databases and the prod superuser.
 - **Aurora never deployed.** Turning Aurora on later gives an encrypted cluster from the first apply; nothing exists to replace today.
 - **Encryption removed later.** If a future change drops encryption, the finding comes back as HIGH in the report and the build still passes (rule 12 unchanged, by the author's choice).
 

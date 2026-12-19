@@ -14,6 +14,8 @@ resource "aws_rds_cluster" "aurora" {
   skip_final_snapshot             = var.skip_final_snapshot
   final_snapshot_identifier       = var.skip_final_snapshot ? null : "${var.name}-final-snapshot"
   db_cluster_parameter_group_name = aws_rds_cluster_parameter_group.aurora[0].name
+  # Безкоштовний AWS-managed ключ aws/rds замість платного KMS CMK (як SSE-S3 для бакетів)
+  storage_encrypted = true
 
   tags = var.tags
 }

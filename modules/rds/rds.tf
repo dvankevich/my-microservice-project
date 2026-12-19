@@ -18,6 +18,8 @@ resource "aws_db_instance" "standard" {
   skip_final_snapshot       = var.skip_final_snapshot
   final_snapshot_identifier = var.skip_final_snapshot ? null : "${var.name}-final-snapshot"
   parameter_group_name      = aws_db_parameter_group.standard[0].name
+  # Безкоштовний AWS-managed ключ aws/rds замість платного KMS CMK (як SSE-S3 для бакетів)
+  storage_encrypted = true
 
   tags = var.tags
 }

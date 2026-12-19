@@ -319,7 +319,7 @@ kubectl get pods -n ingress-nginx -o wide
 
 ## Розгортання керованої бази даних (AWS RDS / Aurora)
 
-Перевикористовуваний модуль Terraform `./modules/rds` ховає створення бази за одним булевим перемикачем `use_aurora` і автоматично створює `aws_db_subnet_group`, `aws_security_group` і специфічну для рушія групу параметрів (`aws_db_parameter_group` або `aws_rds_cluster_parameter_group`).
+Перевикористовуваний модуль Terraform `./modules/rds` ховає створення бази за одним булевим перемикачем `use_aurora` і автоматично створює `aws_db_subnet_group`, `aws_security_group` і специфічну для рушія групу параметрів (`aws_db_parameter_group` або `aws_rds_cluster_parameter_group`). Сховище завжди зашифроване у стані спокою (`storage_encrypted = true`) безкоштовним AWS-managed ключем `aws/rds`, в обох режимах.
 
 ### 1. Приклад використання модуля (`main.tf`)
 
